@@ -63,7 +63,9 @@ def process(name):
 
     # --- missing / empty scans ---
     ice = np.array([vol[t, Z // 4: 3 * Z // 4, ::8, ::8].mean() for t in range(T)])
-    valid = ice > 0.2 * np.median(ice)
+    # a broken scan can be partly filled (RG_light_iso_3 at 104 h: 40% of normal ice), so flag any scan whose
+    # ice fraction is more than 30% away from the experiment median (real change over 7 days is far smaller)
+    valid = np.abs(ice / np.median(ice) - 1) < 0.3
     if not valid.all():
         print(f"    WARNING empty/broken scans at t = {np.where(~valid)[0].tolist()} -> excluded", flush=True)
 

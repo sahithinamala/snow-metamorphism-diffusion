@@ -43,7 +43,7 @@ for t in range(T):
     rows.append(row)
     prev = vol
     print(f"{scan_hours(t):3d} h  ice {row['ice_fraction_full']:.4f}  SSA {row['crop_ssa_m2_kg']:6.1f} m²/kg  "
-          f"d_opt {row['crop_optical_diameter_um']:5.0f} µm  pieces {row['crop_n_ice_pieces']:6d}  ({time.time() - t0:.0f}s)")
+          f"d_opt {row['crop_optical_diameter_um']:5.0f} µm  pieces {row['crop_n_ice_pieces']:6.0f}  ({time.time() - t0:.0f}s)")
 
 df = pd.DataFrame(rows)
 df.to_csv(out / "metrics.csv", index=False)

@@ -1,0 +1,13 @@
+[23:14:24] RG_light_iso_3_seg.zarr.zip: HTTP 503 (staging from tape), retry in 30 s
+[23:14:56] RG_light_iso_3_seg.zarr.zip: HTTP 503 (staging from tape), retry in 30 s
+[23:15:26] RG_light_iso_3_seg.zarr.zip: HTTP 503 (staging from tape), retry in 30 s
+[23:15:57] RG_light_iso_3_seg.zarr.zip: HTTP 503 (staging from tape), retry in 30 s
+[23:16:28] RG_light_iso_3_seg.zarr.zip: HTTP 503 (staging from tape), retry in 30 s
+[23:16:58] RG_light_iso_3_seg.zarr.zip: HTTP 503 (staging from tape), retry in 30 s
+[23:17:29] RG_light_iso_3_seg.zarr.zip: HTTP 503 (staging from tape), retry in 30 s
+[23:18:00] RG_light_iso_3_seg.zarr.zip: HTTP 503 (staging from tape), retry in 30 s
+[23:18:30] RG_light_iso_3_seg.zarr.zip: HTTP 503 (staging from tape), retry in 30 s
+[23:19:01] RG_light_iso_3_seg.zarr.zip: HTTP 503 (staging from tape), retry in 30 s
+downloading RG_light_iso_3_seg.zarr.zip ...
+unzipping into /home/ubuntu/us-west-3-fs/sahithi/_exp/data/RG_light_iso_3_seg ...
+done: /home/ubuntu/us-west-3-fs/sahithi/_exp/data/RG_light_iso_3_seg

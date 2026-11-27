@@ -160,7 +160,17 @@ Small cubes are fastest because they touch few blocks. That's one reason all mod
   - No step shows the doubled change that a missing *middle* scan would produce.
   - So most likely the last scan (164 h) is missing, and t × 4 h stays correct. *Likely, not confirmed.*
 - **Missing scans listed by the authors:** `RG_light_iso_3` has no scan at 104 h, and `RG_light_grad_40_8`
-  has none from 148 to 164 h. The Stage 4 pair builder detects empty scans and skips them.
+  has none from 148 to 164 h.
+  - **What `RG_light_iso_3` actually contains:** the 104 h scan is *not removed* (the array still has 42 scans,
+    so t × 4 h stays correct). It's a **broken placeholder**: its mid-height ice fraction is 0.098, against
+    0.246 for every other scan.
+  - **Bug this exposed:** the pair builder's first check only rejected scans with under 20% of the usual ice, so
+    this one would have slipped into the training pairs. It was fixed before that experiment was processed.
+  - **The check now:** a scan is excluded when its ice fraction is more than **30% away from the experiment's
+    median**. Real change over 7 days is far smaller. Excluded scans are left out of pairs and out of the
+    settling measurement.
+  - **Stage 1 metrics** for `RG_light_iso_3` are computed on every scan, so its curves show a spike at 104 h.
+    That spike is the broken scan, not real snow behaviour.
 
 ---
 

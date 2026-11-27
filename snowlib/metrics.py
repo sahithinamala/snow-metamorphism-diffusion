@@ -67,6 +67,8 @@ def surface_per_ice_voxel(v: np.ndarray) -> float:
 
 
 def summary(vol: np.ndarray) -> dict:
+    if vol.sum() == 0 or vol.all():          # empty/broken scan (a few experiments have missing scans)
+        return {k: np.nan for k in ("ice_fraction", "density_kg_m3", "ssa_m2_kg", "optical_diameter_um", "n_ice_pieces")}
     return {
         "ice_fraction": ice_fraction(vol),
         "density_kg_m3": snow_density(vol),
