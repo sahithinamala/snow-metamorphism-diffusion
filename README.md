@@ -279,9 +279,9 @@ Scripts add the project root to `sys.path` themselves, so run them from the proj
 ### Status snapshot (2026-11-27, 23:40 UTC)
 | item | state |
 |---|---|
-| downloads | 18 of 20 complete; `RG_dense_grad_40_3` downloading, `RG_dense_grad_100_3` queued |
+| downloads | **all 20 complete** (139 GB unzipped) |
 | Stage 1 on all experiments | 4 of 20 done, 3 running (tmux window `stage1`) |
-| Stage 3 rigorous validation | 512 / 512 cubes generated, analysis running (tmux window `pipeline`) |
+| Stage 3 rigorous validation | **done** (§9.6): local structure matches, ice amount 23% low and too little variety |
 | Stage 4 pairs | 7 of 20 built; the other 13 are built by the pipeline (with the fixed broken-scan check) once downloads finish |
 | Stage 4 training, Stage 5 evaluation | queued in the pipeline; expected about 7–8 h from now |
 
@@ -523,7 +523,30 @@ The 3 histograms of 64 cubes in §9.5 are a first look. This script tests realis
    - the best IoU with 1,000 training cubes under *any 3D shift* (FFT cross-correlation)
    - both compared with the same numbers for real unseen cubes
 
-*Results: running in the tmux pipeline (§13a).*
+**Results** (512 generated, using the full 1,000-step DDPM, vs 512 real validation cubes; `outputs/stage3/ddpm_uncond_v/validation/`):
+
+| check | real | generated | verdict |
+|---|---|---|---|
+| ice chord length z / y / x (grain thickness, voxels) | 10.9 / 11.7 / 11.9 | 10.5 / 11.5 / 11.4 | ✓ KS D ≤ 0.03 |
+| air chord length z / y / x (pore size) | 18.6 / 18.2 / 19.2 | 19.9 / 19.4 / 18.3 | ✓ KS D ≤ 0.06 |
+| S₂(r) first ~8 voxels (grain scale) | | | ✓ curves overlap |
+| surface per ice voxel | 0.345 ± 0.084 | 0.343 ± 0.044 | ✓ mean; spread too narrow |
+| ice pieces / Euler number | 5.9 / 5.6 | 6.2 / 6.0 | ✓ close |
+| **ice fraction** | **0.110 ± 0.055** | **0.085 ± 0.027** | ✗ −23%, half the spread; almost no cubes above 0.15 |
+| S₂(r) tail (r > 15) | | lower | ✗ the same ice-amount deficit |
+| KS tests (all 4 scalars) | | | p < 0.001: differences detectable at n = 512 |
+| real-vs-fake classifier (256 unseen cubes) | | | accuracy 0.68, AUC 0.74: detectable, not trivially |
+| memorisation: best IoU vs all 28,800 training cubes | 0.245 (real unseen) | 0.237 | ✓ no copies |
+| memorisation, any 3D shift (1,000 cubes) | 0.273 | 0.271 | ✓ |
+
+**Interpretation**
+- **The local microstructure is learned.** Grain thickness, pore size, surface per ice and connectivity all match.
+- **What's wrong is global:** the model under-produces ice and avoids dense patches.
+  - This is "mode-seeking", a known weakness of small diffusion models trained briefly.
+  - It is the main thing the classifier can detect.
+- **For Stage 4 this matters less,** because there the current snow cube is given as an input, which pins the
+  ice amount. Stage 5's ice-fraction error is where it would show up.
+- **Possible fixes:** longer training, a larger network, or training on all 20 experiments.
 
 **Sampler finding (DDIM is biased here).**
 - With the same v-model, fewer sampling steps give systematically **less ice**:
@@ -781,7 +804,7 @@ tail -f outputs/pipeline/pipeline.log      # one line per step start/end; each s
 ---
 
 ## 14. Open questions and next steps
-- **Stage 3:** v-prediction fixed the ice fraction and piece count. Open: the generated variety is narrower than real snow (§9.6).
+- **Stage 3:** v-prediction fixed the gross failure. The rigorous validation shows the local structure is right, but the ice amount is about 23% low and the variety too narrow (§9.6). Try longer training, a larger model, or all 20 experiments.
 - **Stage 4:**
   - Finish the downloads and pairs, then train both models.
   - Check with the demo that the model responds sensibly to temperature and Δt.

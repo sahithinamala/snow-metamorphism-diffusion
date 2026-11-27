@@ -1,0 +1,10 @@
+[skip] DF_light_grad_10_3: pairs exist
+[skip] DF_light_grad_40_3: pairs exist
+[skip] DF_light_grad_100_3: pairs exist
+[skip] DF_light_iso_3: pairs exist
+[skip] DF_light_iso_8: pairs exist
+[skip] DH_light_iso_3: pairs exist
+[skip] FC_light_iso_3: pairs exist
+
+=== RG_dense_grad_10_3: rounded grains, dense snow, gradient 10 K/m, mean temperature -3 °C
+    shape (42, 900, 1300, 1300), attrs {}

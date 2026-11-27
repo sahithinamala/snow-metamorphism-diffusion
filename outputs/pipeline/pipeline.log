@@ -1,2 +1,44 @@
 [2026-11-27 23:01:55] === pipeline started (pid 3733579) ===
 [2026-11-27 23:01:55] START stage3_validate
+[2026-11-27 23:45:28] END   stage3_validate (exit 0)
+[2026-11-27 23:45:28] START download_DF_light_grad_10_3
+[2026-11-27 23:45:29] END   download_DF_light_grad_10_3 (exit 0)
+[2026-11-27 23:45:29] START download_DF_light_grad_40_3
+[2026-11-27 23:45:29] END   download_DF_light_grad_40_3 (exit 0)
+[2026-11-27 23:45:29] START download_DF_light_grad_100_3
+[2026-11-27 23:45:30] END   download_DF_light_grad_100_3 (exit 0)
+[2026-11-27 23:45:30] START download_DF_light_iso_3
+[2026-11-27 23:45:30] END   download_DF_light_iso_3 (exit 0)
+[2026-11-27 23:45:30] START download_DF_light_iso_8
+[2026-11-27 23:45:31] END   download_DF_light_iso_8 (exit 0)
+[2026-11-27 23:45:31] START download_DH_light_iso_3
+[2026-11-27 23:45:31] END   download_DH_light_iso_3 (exit 0)
+[2026-11-27 23:45:31] START download_FC_light_iso_3
+[2026-11-27 23:45:32] END   download_FC_light_iso_3 (exit 0)
+[2026-11-27 23:45:32] START download_RG_dense_grad_10_3
+[2026-11-27 23:45:32] END   download_RG_dense_grad_10_3 (exit 0)
+[2026-11-27 23:45:32] START download_RG_dense_grad_40_3
+[2026-11-27 23:45:33] END   download_RG_dense_grad_40_3 (exit 0)
+[2026-11-27 23:45:33] START download_RG_dense_grad_100_3
+[2026-11-27 23:45:33] END   download_RG_dense_grad_100_3 (exit 0)
+[2026-11-27 23:45:33] START download_RG_light_grad_10_3
+[2026-11-27 23:45:34] END   download_RG_light_grad_10_3 (exit 0)
+[2026-11-27 23:45:34] START download_RG_light_grad_10_8
+[2026-11-27 23:45:34] END   download_RG_light_grad_10_8 (exit 0)
+[2026-11-27 23:45:34] START download_RG_light_grad_10_17
+[2026-11-27 23:45:35] END   download_RG_light_grad_10_17 (exit 0)
+[2026-11-27 23:45:35] START download_RG_light_grad_40_3
+[2026-11-27 23:45:35] END   download_RG_light_grad_40_3 (exit 0)
+[2026-11-27 23:45:35] START download_RG_light_grad_40_8
+[2026-11-27 23:45:36] END   download_RG_light_grad_40_8 (exit 0)
+[2026-11-27 23:45:36] START download_RG_light_grad_40_17
+[2026-11-27 23:45:37] END   download_RG_light_grad_40_17 (exit 0)
+[2026-11-27 23:45:37] START download_RG_light_grad_100_3
+[2026-11-27 23:45:37] END   download_RG_light_grad_100_3 (exit 0)
+[2026-11-27 23:45:37] START download_RG_light_grad_100_8
+[2026-11-27 23:45:38] END   download_RG_light_grad_100_8 (exit 0)
+[2026-11-27 23:45:38] START download_RG_light_grad_100_17
+[2026-11-27 23:45:38] END   download_RG_light_grad_100_17 (exit 0)
+[2026-11-27 23:45:38] START download_RG_light_iso_3
+[2026-11-27 23:45:39] END   download_RG_light_iso_3 (exit 0)
+[2026-11-27 23:45:39] START make_pairs
