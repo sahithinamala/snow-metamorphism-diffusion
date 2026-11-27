@@ -30,7 +30,8 @@ stage2_baseline/         01 alignment, 02 make_patches, 03 train, 04 evaluate
 stage3_diffusion/        01 forward_diffusion, 02 train_ddpm, 03 sample
 stage4_conditional/      01 make_pairs, 02 train (--kind diffusion|unet), 03 demo
 stage5_research/         01 calibrate_physics, 02 evaluate
-outputs/stage{1..5}/     figures, logs, checkpoints, cube pairs (not in git)
+outputs/stage{1..5}/     figures, csv tables, logs (in git) + checkpoints, cube pairs, samples (NOT in git: too
+                         large for GitHub's 100 MB file limit; regenerate with the scripts, see .gitignore)
 ```
 
 ## The data in brief
@@ -188,6 +189,7 @@ Outputs: `outputs/stage3/` (`forward_process.png`) and `outputs/stage3/ddpm_unco
       almost nothing. That's the sensible place for the difficulty, and the opposite of run 1, where it was
       highest at t10.
     - These numbers can't be compared directly with run 1, because the targets are different (v vs ε).
+    - Step 16,000 (48 min): t10 = 0.021, t100 = 0.002, t300 = 0.007, t600 = 0.018, t900 = 0.062.
     - Samples are still to come.
 - **Lesson:** the textbook choice (ε) assumes data centred near 0. Our data is ~90% air, i.e. mostly −1, and
   the cosine schedule's last steps are extreme, so a numerically stable parameterisation matters.
@@ -218,15 +220,37 @@ python stage4_conditional/03_demo.py  --holdout -8                      # does t
   - Both models use the same 12.6 M-parameter network (channels 32-64-128-256), so the comparison is fair.
     - Diffusion: v-prediction, 30k steps.
     - U-Net: BCE loss, noise level fixed at 0, 10k steps.
+- **Pretrained models: none used.** A search (Nov 2026) found no pretrained model for snow. The closest are
+  3D diffusion models for porous rock (PoreGen/DiffSci, weights unclear) and medical CT/MRI latent diffusion
+  (NVIDIA MAISI, MONAI BraTS), which were trained on very different data. So both models train from scratch.
+  Warm-starting from our own Stage 3 model is a possible later experiment.
 - **New helper: fast sampling.** `Diffusion.sample_fast` (DDIM, Song et al. 2021) visits 100 of the 1,000
   noise levels, about 10× faster with the same trained model.
 
 **Findings so far** (data being built)
-- Pairs are done for `DF_light_grad_10_3` and `DF_light_grad_40_3`. Both training modes smoke-tested OK.
-- **Settling differs between experiments.** Over 164 h the top of the sample sinks 170 voxels at 10 K/m and
-  266 voxels at 40 K/m, while the bottom sinks 12 and 18. So each experiment needs its own settling correction.
-  - Whether a stronger gradient really means more settling needs all experiments (2 runs aren't enough to say).
-  - The full table will be in `outputs/stage4/alignment/`.
+- **Progress:**
+  - 10 of 20 experiments are downloaded (~2 at a time, each waits a few minutes for PANGAEA's tape storage).
+  - Pairs are built for 5: about 3,280 per experiment, 6–11 min each.
+  - Both training modes are smoke-tested OK.
+- **Settling differs a lot between experiments.** Total sinking over the experiment is measured per
+  experiment (`outputs/stage4/alignment/`):
+
+  | experiment | top of sample | bottom |
+  |---|---|---|
+  | DF_light_iso_3 (0 K/m, −3 °C) | 144 voxels (1.2 mm) | 8 |
+  | DF_light_grad_10_3 | 170 | 12 |
+  | DF_light_grad_40_3 | 266 | 18 |
+  | DF_light_grad_100_3 | **4** | 6 |
+  | DF_light_iso_8 (0 K/m, −8 °C) | 65 | 3 |
+  - So every experiment gets its own settling correction.
+  - Colder snow settles less: −8 °C sinks about half as much as −3 °C.
+  - At 100 K/m there's almost no settling, yet that sample changes fastest of all (7–17% of voxels per 4 h).
+    The strong gradient seems to stiffen the structure quickly.
+  - These are observations from single runs, not established trends yet.
+- **`DF_light_grad_100_3` has only 41 scans**, and the Readme doesn't mention it.
+  - No step shows the doubled change a missing *middle* scan would cause. The biggest step (9→10) is also the
+    biggest in DF_light_grad_40_3, which has all 42.
+  - So most likely the *last* scan (164 h) is missing, and time stays t × 4 h. Treat this as likely, not confirmed.
 
 ---
 
