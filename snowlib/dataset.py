@@ -51,6 +51,16 @@ class Experiment:
             grad, temp = int(parts[3]), int(parts[4])
         return cls(name, snow, dens, grad, -temp)
 
+    def cond_vector(self, dt_hours: float) -> np.ndarray:
+        """The environmental conditions as numbers the network can use (Stage 4+), each scaled to roughly 0..1
+        so no single input dominates:
+            [mean temperature, temperature gradient, prediction time]
+        Snow type and density are NOT given: the network sees them directly in the initial structure."""
+        return np.array([-self.mean_temp_C / 20.0,           # -3 °C -> 0.15, -17 °C -> 0.85
+                         self.gradient_K_per_m / 100.0,       # 0 .. 1
+                         dt_hours / 96.0],                    # 4 h -> 0.04, 96 h -> 1
+                        dtype=np.float32)
+
     def describe(self) -> str:
         return (f"{self.name}: {SNOW_TYPES[self.snow_type]}, {self.density} snow, "
                 f"gradient {self.gradient_K_per_m} K/m, mean temperature {self.mean_temp_C} °C")

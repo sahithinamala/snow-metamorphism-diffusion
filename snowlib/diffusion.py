@@ -46,8 +46,15 @@ def linear_schedule(T: int) -> torch.Tensor:
 
 
 class Diffusion:
-    def __init__(self, T: int = 1000, schedule: str = "cosine", device="cuda"):
-        self.T = T
+    """pred = what the network outputs:
+      'eps'  the noise (original DDPM). Recovering the clean cube from it divides by sqrt(alpha_bar), which
+             near t = T is ~1e-4.5 -> errors blow up ~20000x. Stage 3 run 1 used this and generated 2.4x too
+             much ice (clamped sampling) or exploded (unclamped).
+      'v'    v = sqrt(ab)*eps - sqrt(1-ab)*x0 (Salimans & Ho 2022). Both the clean cube and the noise follow
+             from v and x_t without dividing by anything small, so it is stable at every noise level."""
+
+    def __init__(self, T: int = 1000, schedule: str = "cosine", device="cuda", pred: str = "eps"):
+        self.T, self.pred = T, pred
         self.betas = (cosine_schedule(T) if schedule == "cosine" else linear_schedule(T)).to(device)
         self.alphas = 1 - self.betas
         self.alpha_bar = torch.cumprod(self.alphas, 0)
@@ -68,16 +75,55 @@ class Diffusion:
         return ab.sqrt() * x0 + (1 - ab).sqrt() * eps, eps
 
     # ---- 2. training loss -------------------------------------------------------------------------
+    def target(self, x0, eps, t):
+        """What the network is trained to output."""
+        if self.pred == "eps":
+            return eps
+        ab = self._bc(self.alpha_bar, t)
+        return ab.sqrt() * eps - (1 - ab).sqrt() * x0
+
     def loss(self, model, x0, **cond):
         t = torch.randint(0, self.T, (x0.shape[0],), device=x0.device)   # a random noise level per sample
         xt, eps = self.q_sample(x0, t)
-        eps_pred = model(xt, t, **cond)
-        return torch.mean((eps - eps_pred.float()) ** 2)
+        out = model(xt, t, **cond)
+        return torch.mean((self.target(x0, eps, t) - out.float()) ** 2)
+
+    def to_x0_eps(self, xt, t, out):
+        """Turn the network output into (guess of the clean cube, guess of the noise)."""
+        ab = self._bc(self.alpha_bar, t)
+        if self.pred == "eps":
+            return (xt - (1 - ab).sqrt() * out) / ab.sqrt(), out
+        x0 = ab.sqrt() * xt - (1 - ab).sqrt() * out
+        eps = (1 - ab).sqrt() * xt + ab.sqrt() * out
+        return x0, eps
 
     def predict_x0(self, xt, t, eps_pred):
-        """Rearranged formula 1: the network's current guess of the clean cube. Useful to watch sampling."""
+        """Rearranged formula 1: the clean cube implied by a noise guess. Useful to watch sampling."""
         ab = self._bc(self.alpha_bar, t)
         return (xt - (1 - ab).sqrt() * eps_pred) / ab.sqrt()
+
+    # ---- 3b. fast sampling (DDIM, Song et al. 2021) -----------------------------------------------
+    @torch.no_grad()
+    def sample_fast(self, model, shape, steps: int = 100, eta: float = 1.0, **cond):
+        """Same trained model, but visit only `steps` evenly spaced noise levels instead of all T.
+        At each visited level: guess the clean cube x0 and the noise eps, then jump straight to the next level:
+            x_prev = sqrt(ab_prev)*x0 + sqrt(1 - ab_prev - s²)*eps + s*z
+        eta = 1: adds fresh noise like DDPM (diverse samples); eta = 0: deterministic given the start noise."""
+        x = torch.randn(shape, device=self.betas.device)
+        ts = torch.linspace(self.T - 1, 0, steps, device=x.device).round().long()
+        for i, t in enumerate(ts):
+            tt = t.repeat(shape[0])
+            with torch.autocast("cuda", dtype=torch.bfloat16):
+                out = model(x, tt, **cond).float()
+            x0, eps = self.to_x0_eps(x, tt, out)
+            x0 = x0.clamp(-1, 1)
+            ab = self.alpha_bar[t]
+            if i == len(ts) - 1:
+                return x0
+            ab_prev = self.alpha_bar[ts[i + 1]]
+            eps = (x - ab.sqrt() * x0) / (1 - ab).sqrt()          # re-derive eps after clamping
+            s = eta * torch.sqrt((1 - ab_prev) / (1 - ab) * (1 - ab / ab_prev))
+            x = ab_prev.sqrt() * x0 + (1 - ab_prev - s ** 2).clamp(min=0).sqrt() * eps + s * torch.randn_like(x)
 
     # ---- 3. reverse process (sampling) ------------------------------------------------------------
     @torch.no_grad()
@@ -89,15 +135,19 @@ class Diffusion:
         for t in reversed(range(self.T)):
             tt = torch.full((shape[0],), t, device=x.device, dtype=torch.long)
             with torch.autocast("cuda", dtype=torch.bfloat16):
-                eps = model(x, tt, **cond).float()
+                out = model(x, tt, **cond).float()
+            x0, eps = self.to_x0_eps(x, tt, out)
             if clip:
-                # stabiliser: estimate x0, clamp it to the valid range [-1, 1], re-derive eps from it
-                x0 = self.predict_x0(x, tt, eps).clamp(-1, 1)
+                # stabiliser: clamp the clean-cube guess to the valid range [-1, 1], re-derive eps from it
+                x0 = x0.clamp(-1, 1)
                 ab = self._bc(self.alpha_bar, tt)
                 eps = (x - ab.sqrt() * x0) / (1 - ab).sqrt()
             if t in snapshots:
-                saved[t] = self.predict_x0(x, tt, eps).clamp(-1, 1).cpu()
-            mean = (x - self._bc(self.betas, tt) / (1 - self._bc(self.alpha_bar, tt)).sqrt() * eps) \
-                / self._bc(self.alphas, tt).sqrt()
+                saved[t] = x0.clamp(-1, 1).cpu()
+            # mean of x_{t-1}, written as a blend of the clean-cube guess and x_t ("posterior mean").
+            # Same maths as formula 3 above, but with no division by the tiny sqrt(alpha[t]) near t = T.
+            ab, abp = self._bc(self.alpha_bar, tt), self._bc(self.alpha_bar_prev, tt)
+            beta, alpha = self._bc(self.betas, tt), self._bc(self.alphas, tt)
+            mean = abp.sqrt() * beta / (1 - ab) * x0 + alpha.sqrt() * (1 - abp) / (1 - ab) * x
             x = mean + (self._bc(self.sigma, tt) * torch.randn_like(x) if t > 0 else 0)
         return x, saved

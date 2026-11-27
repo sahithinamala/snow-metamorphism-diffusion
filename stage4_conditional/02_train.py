@@ -1,0 +1,134 @@
+"""Stage 4, step 2: train a CONDITIONAL model on all (non-held-out) experiments.
+
+    --kind diffusion   conditional DDPM (v-prediction). The network sees
+                         [noisy future cube, snow now]  as 2 input channels
+                         [temperature, gradient, Δt]     as a vector added to the noise-level embedding
+                       Sampling then generates 'this snow, Δt later, under these conditions' -- sharp, and
+                       different every time (several plausible futures).
+    --kind unet        deterministic baseline with the SAME network shape: [snow now] + conditions -> ice
+                       probability, trained with BCE (Stage 2's approach, now conditioned). Fair comparison.
+
+    --holdout -8       leave out every experiment at -8 °C completely (Stage 5 tests on them).
+
+Validation = the val side (x >= 864) of the TRAINING experiments, i.e. same conditions, unseen snow.
+
+    python stage4_conditional/02_train.py --kind diffusion --holdout -8   (~2.5 h)
+    python stage4_conditional/02_train.py --kind unet      --holdout -8   (~30 min)
+"""
+import argparse
+import copy
+import json
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import torch
+import torch.nn.functional as F
+from torch.utils.data import DataLoader
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from snowlib.dataset import Experiment
+from snowlib.diffusion import Diffusion, to_signed
+from snowlib.models import DenoiserUNet3D, n_params
+from snowlib.torch_data import CondPairs
+
+p = argparse.ArgumentParser()
+p.add_argument("--kind", choices=["diffusion", "unet"], required=True)
+p.add_argument("--holdout", type=int, default=-8, help="mean temperature (°C) whose experiments are left out")
+p.add_argument("--steps", type=int, default=None, help="default: 30000 diffusion, 10000 unet")
+p.add_argument("--batch", type=int, default=16)
+p.add_argument("--lr", type=float, default=None, help="default: 2e-4 diffusion, 1e-3 unet")
+p.add_argument("--eval_every", type=int, default=1000)
+p.add_argument("--ch", default="32,64,128,256")
+args = p.parse_args()
+args.steps = args.steps or (30000 if args.kind == "diffusion" else 10000)
+args.lr = args.lr or (2e-4 if args.kind == "diffusion" else 1e-3)
+ch = tuple(int(c) for c in args.ch.split(","))
+
+shard_dir = ROOT / "outputs/stage4/pairs"
+shards = sorted(shard_dir.glob("*.npz"))
+train_shards = [s for s in shards if Experiment.from_name(s.stem).mean_temp_C != args.holdout]
+held = [s.stem for s in shards if s not in train_shards]
+print(f"training experiments ({len(train_shards)}): {[s.stem for s in train_shards]}")
+print(f"held out ({len(held)}): {held}")
+run = ROOT / f"outputs/stage4/{args.kind}_holdout{args.holdout}"
+run.mkdir(parents=True, exist_ok=True)
+json.dump({**vars(args), "train_experiments": [s.stem for s in train_shards], "held_out": held},
+          open(run / "args.json", "w"), indent=1)
+
+train_ds, val_ds = CondPairs(train_shards, "train", augment=True), CondPairs(train_shards, "val")
+dl = DataLoader(train_ds, args.batch, shuffle=True, num_workers=8, drop_last=True, persistent_workers=True)
+print(f"train pairs {len(train_ds)}, val pairs {len(val_ds)}")
+
+torch.manual_seed(0)
+if args.kind == "diffusion":
+    model = DenoiserUNet3D(in_ch=2, cond_dim=3, ch=ch).cuda()
+    diff = Diffusion(T=1000, schedule="cosine", pred="v")
+else:
+    model = DenoiserUNet3D(in_ch=1, cond_dim=3, ch=ch).cuda()
+ema = copy.deepcopy(model).eval().requires_grad_(False)
+print(f"model: {n_params(model) / 1e6:.1f} M parameters")
+opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=1e-4 if args.kind == "unet" else 0.0)
+sched = torch.optim.lr_scheduler.LambdaLR(opt, lambda s: min(1.0, (s + 1) / 500))
+
+
+def step_loss(net, x, y, c):
+    """x = snow now, y = snow later (0/1), c = conditions."""
+    if args.kind == "diffusion":
+        x_s = to_signed(x)
+        denoiser = lambda xt, t: net(torch.cat([xt, x_s], 1), t, c)   # glue the snow-now channel on
+        return diff.loss(denoiser, to_signed(y))
+    t0 = torch.zeros(len(x), dtype=torch.long, device=x.device)       # unet: no noise level, always 0
+    return F.binary_cross_entropy_with_logits(net(x, t0, c).float(), y)
+
+
+g = torch.Generator().manual_seed(1)
+val_idx = torch.randperm(len(val_ds), generator=g)[:512].tolist()
+
+
+@torch.no_grad()
+def validate(net):
+    torch.manual_seed(1234)          # same noise levels / noise every time -> comparable numbers
+    tot = 0.0
+    for s in range(0, len(val_idx), 32):
+        batch = [val_ds[i] for i in val_idx[s:s + 32]]
+        x, y, c = (torch.stack(b).cuda() for b in zip(*batch))
+        with torch.autocast("cuda", dtype=torch.bfloat16):
+            tot += step_loss(net, x, y, c).item() * len(x)
+    return tot / len(val_idx)
+
+
+log, step, running, best, t_start = [], 0, [], float("inf"), time.time()
+while step < args.steps:
+    for x, y, c in dl:
+        x, y, c = x.cuda(non_blocking=True), y.cuda(non_blocking=True), c.cuda(non_blocking=True)
+        with torch.autocast("cuda", dtype=torch.bfloat16):
+            loss = step_loss(model, x, y, c)
+        opt.zero_grad(set_to_none=True)
+        loss.backward()
+        torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+        opt.step(); sched.step()
+        with torch.no_grad():
+            for pe, pm in zip(ema.parameters(), model.parameters()):
+                pe.lerp_(pm, 1 - 0.999)
+        running.append(loss.item()); step += 1
+        if step % args.eval_every == 0 or step == args.steps:
+            v = validate(ema)
+            row = {"step": step, "train_loss": float(np.mean(running)), "val_loss_ema": v,
+                   "minutes": (time.time() - t_start) / 60}
+            running = []; log.append(row)
+            tag = ""
+            torch.save({"model": model.state_dict(), "ema": ema.state_dict(), "step": step, "args": vars(args)},
+                       run / "last.pt")
+            if v < best:
+                best = v; tag = " *best*"
+                torch.save({"ema": ema.state_dict(), "step": step, "args": vars(args)}, run / "best.pt")
+            print(f"step {step:6d}  train {row['train_loss']:.4f}  val(EMA) {v:.4f}  {row['minutes']:.1f} min{tag}",
+                  flush=True)
+        if step >= args.steps:
+            break
+pd.DataFrame(log).to_csv(run / "train_log.csv", index=False)
+print(f"done -> {run}")

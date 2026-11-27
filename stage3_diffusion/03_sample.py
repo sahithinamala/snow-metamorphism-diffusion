@@ -35,7 +35,7 @@ from snowlib.models import DenoiserUNet3D
 from snowlib.torch_data import Cubes
 
 p = argparse.ArgumentParser()
-p.add_argument("--run", default=str(ROOT / "outputs/stage3/ddpm_uncond"))
+p.add_argument("--run", default=str(ROOT / "outputs/stage3/ddpm_uncond_v"))
 p.add_argument("--data", default=str(ROOT / "outputs/stage2/DF_light_grad_10_3/patches_k6_n64.npz"))
 p.add_argument("--n", type=int, default=64)
 p.add_argument("--batch", type=int, default=16)
@@ -46,7 +46,9 @@ ck = torch.load(run / "last.pt", map_location="cuda")
 model = DenoiserUNet3D().cuda().eval()
 model.load_state_dict(ck["ema"])
 print(f"EMA weights from step {ck['step']}")
-diff = Diffusion(T=1000, schedule="cosine")
+pred = ck["args"].get("pred", "eps")          # runs made before --pred existed used eps
+diff = Diffusion(T=1000, schedule="cosine", pred=pred)
+print(f"model predicts: {pred}")
 N = 64
 SNAPS = (999, 900, 700, 500, 300, 150, 50, 0)
 

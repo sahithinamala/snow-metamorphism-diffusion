@@ -57,6 +57,15 @@ def change(prev: np.ndarray, curr: np.ndarray) -> dict:
     }
 
 
+def surface_per_ice_voxel(v: np.ndarray) -> float:
+    """Interface area per ice voxel inside a cube (∝ SSA; no border padding, so only real interfaces count).
+    Used to compare small cubes (Stage 2+), where absolute SSA in m²/kg would be noisy."""
+    if v.sum() == 0 or v.all():
+        return np.nan
+    verts, faces, _, _ = measure.marching_cubes(v.astype(np.float32), 0.5)
+    return measure.mesh_surface_area(verts, faces) / v.sum()
+
+
 def summary(vol: np.ndarray) -> dict:
     return {
         "ice_fraction": ice_fraction(vol),

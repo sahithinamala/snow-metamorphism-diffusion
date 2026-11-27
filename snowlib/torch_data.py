@@ -9,6 +9,44 @@ def load_pairs(path, split: str):
     return d[f"{split}_x"], d[f"{split}_y"], d[f"{split}_meta"], int(d["n"])
 
 
+class CondPairs(Dataset):
+    """Stage 4+: (now, future, conditions) from the per-experiment shards made by stage4_conditional/02_make_pairs.py.
+
+    shards: list of .npz paths. split: 'train' / 'val' (position split inside each experiment) or 'all'.
+    Returns x (1,N,N,N) and y (1,N,N,N) as 0/1 floats, and cond (3,) = [temperature, gradient, Δt] scaled."""
+
+    def __init__(self, shards, split: str = "train", augment: bool = False):
+        xs, ys, conds, metas, names = [], [], [], [], []
+        for s in shards:
+            d = np.load(s)
+            m = d["split"] == split if split != "all" else np.ones(len(d["split"]), bool)
+            xs.append(d["x"][m]); ys.append(d["y"][m]); conds.append(d["cond"][m]); metas.append(d["meta"][m])
+            names += [str(d["name"])] * int(m.sum())
+            self.n = int(d["n"])
+        self.x, self.y = np.concatenate(xs), np.concatenate(ys)
+        self.cond, self.meta = np.concatenate(conds), np.concatenate(metas)   # meta: (t, k, z0, y0, x0, zt)
+        self.names = np.array(names)
+        self.augment = augment
+
+    def __len__(self):
+        return len(self.x)
+
+    def _unpack(self, packed):
+        return np.unpackbits(packed)[: self.n ** 3].reshape(self.n, self.n, self.n)
+
+    def __getitem__(self, i):
+        x, y = self._unpack(self.x[i]), self._unpack(self.y[i])
+        if self.augment:                                   # y/x only -- never flip z (gravity, gradient)
+            if np.random.rand() < 0.5:
+                x, y = x[:, ::-1], y[:, ::-1]
+            if np.random.rand() < 0.5:
+                x, y = x[:, :, ::-1], y[:, :, ::-1]
+            if np.random.rand() < 0.5:
+                x, y = x.transpose(0, 2, 1), y.transpose(0, 2, 1)
+        to_t = lambda v: torch.from_numpy(np.ascontiguousarray(v, dtype=np.float32))[None]
+        return to_t(x), to_t(y), torch.from_numpy(self.cond[i])
+
+
 class Cubes(Dataset):
     """Single real cubes (no pairs) for Stage 3: both the 'input' and 'target' cubes of every pair are just
     examples of real snow. Returns float (1, N, N, N), 1 = ice. Same y/x-only augmentation as CubePairs."""

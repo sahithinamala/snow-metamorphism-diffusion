@@ -5,7 +5,9 @@ One training step:
     t        = a random noise level per cube (0..999)
     x_t, eps = forward-noise x0 to level t, remembering the exact noise eps that was used
     loss     = mean squared error between eps and model(x_t, t)
-That's it -- the model just learns to spot the noise. Sampling (03_sample.py) turns that skill into generation.
+That's it -- the model just learns to spot the noise. (--pred v: it predicts v = sqrt(ab)*eps - sqrt(1-ab)*x0
+instead, which is numerically stable at every noise level; see snowlib/diffusion.py. Default since run 1 with eps
+generated 2.4x too much ice.) Sampling (03_sample.py) turns that skill into generation.
 
 Also tracked: the validation loss split by noise level. Low t (little noise) is easy -> tiny loss; high t is hard.
 
@@ -42,16 +44,18 @@ p.add_argument("--steps", type=int, default=20000)
 p.add_argument("--batch", type=int, default=16)
 p.add_argument("--lr", type=float, default=2e-4)
 p.add_argument("--eval_every", type=int, default=1000)
-p.add_argument("--out", default=str(ROOT / "outputs/stage3/ddpm_uncond"))
+p.add_argument("--pred", choices=["eps", "v"], default="v",
+               help="what the network predicts: the noise (eps, original DDPM) or v (stable at all noise levels)")
+p.add_argument("--out", default=None, help="default: outputs/stage3/ddpm_uncond_<pred>")
 args = p.parse_args()
 
 torch.manual_seed(0)
-out = Path(args.out); out.mkdir(parents=True, exist_ok=True)
+out = Path(args.out or ROOT / f"outputs/stage3/ddpm_uncond_{args.pred}"); out.mkdir(parents=True, exist_ok=True)
 train_ds, val_ds = Cubes(args.data, "train", augment=True), Cubes(args.data, "val")
 dl = DataLoader(train_ds, args.batch, shuffle=True, num_workers=8, drop_last=True, persistent_workers=True)
 print(f"train {len(train_ds)} real cubes, val {len(val_ds)}")
 
-diff = Diffusion(T=1000, schedule="cosine")
+diff = Diffusion(T=1000, schedule="cosine", pred=args.pred)
 model = DenoiserUNet3D().cuda()
 ema = copy.deepcopy(model).eval().requires_grad_(False)
 print(f"denoiser: {n_params(model) / 1e6:.2f} M parameters")
@@ -77,7 +81,7 @@ def val_loss_by_t(net):
             t = torch.full((len(x0),), tl, device="cuda", dtype=torch.long)
             xt, _ = diff.q_sample(x0, t, eps)
             with torch.autocast("cuda", dtype=torch.bfloat16):
-                tot += torch.mean((eps - net(xt, t).float()) ** 2).item() * len(x0)
+                tot += torch.mean((diff.target(x0, eps, t) - net(xt, t).float()) ** 2).item() * len(x0)
         res[f"val_t{tl}"] = tot / len(val_x0)
     return res
 
@@ -114,7 +118,7 @@ df = pd.DataFrame(log)
 df.to_csv(out / "train_log.csv", index=False)
 fig, ax = plt.subplots(1, 2, figsize=(12, 4))
 ax[0].plot(df.step, df.train_mse); ax[0].set_yscale("log")
-ax[0].set_xlabel("step"); ax[0].set_ylabel("MSE(noise, predicted noise)"); ax[0].set_title("training loss")
+ax[0].set_xlabel("step"); ax[0].set_ylabel(f"MSE({args.pred}, predicted {args.pred})"); ax[0].set_title("training loss")
 for tl in T_LEVELS:
     ax[1].plot(df.step, df[f"val_t{tl}"], label=f"t={tl}")
 ax[1].set_yscale("log"); ax[1].set_xlabel("step"); ax[1].legend(fontsize=8)
