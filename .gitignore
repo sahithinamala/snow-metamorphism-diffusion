@@ -6,5 +6,6 @@ __pycache__/
 outputs/**/patches_*.npz
 outputs/stage4/pairs/
 outputs/**/samples.npz
+outputs/**/generated_*.npy
 *.pt
 # everything else in outputs/ (figures, csv tables, logs, json, small npz/npy) IS committed

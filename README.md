@@ -206,17 +206,21 @@ snowlib/                       shared library, used by every stage
   diffusion.py                 cosine/linear schedules, Diffusion: q_sample, loss (ε or v), to_x0_eps,
                                sample (DDPM, 1000 steps), sample_fast (DDIM, e.g. 100 steps)
   physics.py                   physics baseline: coarsen() (blur + volume-preserving threshold), ArrheniusRate
-stage1_explore/                00_download, 01_inspect, 02_visualize, 03_metrics, 04_render3d
+stage1_explore/                00_download, 01_inspect, 02_visualize, 03_metrics, 04_render3d, 05_compare
 stage2_baseline/               01_alignment, 02_make_patches, 03_train, 04_evaluate
-stage3_diffusion/              01_forward_diffusion, 02_train_ddpm, 03_sample
+stage3_diffusion/              01_forward_diffusion, 02_train_ddpm, 03_sample, 04_validate
 stage4_conditional/            01_make_pairs, 02_train (--kind diffusion | unet), 03_demo
 stage5_research/               01_calibrate_physics, 02_evaluate
+run_pipeline.sh                unattended Stage 3 validation -> data -> Stage 4 -> Stage 5 (tmux, §13a)
+run_stage1_all.sh              Stage 1 on all experiments + comparison (tmux)
 outputs/
   stage1/<exp>/                Stage 1 figures + metrics.csv
   stage2/<exp>/                z_shifts.npz, alignment_check.png, patches_k6_n64.npz, run_k6/ (model, curves, eval)
   stage3/                      forward_process.png, ddpm_uncond_eps/ (run 1), ddpm_uncond_v/ (run 2)
   stage4/                      alignment/<exp>.npz, pairs/<exp>.npz, diffusion_holdout-8/, unet_holdout-8/
   stage5/                      physics_calibration.*, per_cube.csv, summary.csv, figures
+  stage1/_comparison/          cross-experiment comparison (§7.4)
+  pipeline/                    pipeline.log + one log per pipeline step
   download_logs/               one log per downloaded experiment
 ```
 Scripts add the project root to `sys.path` themselves, so run them from the project folder:
@@ -264,11 +268,22 @@ Scripts add the project root to `sys.path` themselves, so run them from the proj
 
 | stage | goal | status |
 |---|---|---|
-| 1 Understand | download, open, visualise, quantify change every 4 h | **done** (DF_light_grad_10_3) |
+| 1 Understand | download, open, visualise, quantify change every 4 h | **done** for DF_light_grad_10_3; **running on all 20** + cross-experiment comparison (§7.4) |
 | 2 Baseline | 3D U-Net: cube now → same snow 24 h later | **done** |
 | 3 Diffusion | unconditional DDPM: noise, ε/v-prediction, loss, sampling | **done**: run 1 (ε) failed, diagnosed; run 2 (v) generates realistic snow (§9.6) |
-| 4 Conditioning | + initial structure, temperature, gradient, Δt | code written and smoke-tested; data being built |
-| 5 Research | hold out −8 °C, compare diffusion vs U-Net vs physics vs real | code written; waits for Stage 4 models |
+| 4 Conditioning | + initial structure, temperature, gradient, Δt | code written and smoke-tested; **queued in the tmux pipeline**: starts when all data + pairs are ready (§13a) |
+| 5 Research | hold out −8 °C, compare diffusion vs U-Net vs physics vs real | code written; **queued in the tmux pipeline** after Stage 4 |
+
+---
+
+### Status snapshot (2026-11-27, 23:40 UTC)
+| item | state |
+|---|---|
+| downloads | 18 of 20 complete; `RG_dense_grad_40_3` downloading, `RG_dense_grad_100_3` queued |
+| Stage 1 on all experiments | 4 of 20 done, 3 running (tmux window `stage1`) |
+| Stage 3 rigorous validation | 512 / 512 cubes generated, analysis running (tmux window `pipeline`) |
+| Stage 4 pairs | 7 of 20 built; the other 13 are built by the pipeline (with the fixed broken-scan check) once downloads finish |
+| Stage 4 training, Stage 5 evaluation | queued in the pipeline; expected about 7–8 h from now |
 
 ---
 
@@ -320,6 +335,32 @@ White = ice, black = air in every image.
   - The right panel of `vertical_profiles.png` shows it as downward-sloping stripes. The top ~1 mm loses
     ice as the column sinks below it.
   - **Consequence:** a fixed (z, y, x) position does *not* follow the same grain over time.
+
+---
+
+### 7.4 Stage 1 on all experiments + comparison
+```bash
+tmux new-window -t snow -n stage1 'bash run_stage1_all.sh'   # already running
+python stage1_explore/05_compare.py                           # runs automatically at the end
+```
+- **`run_stage1_all.sh`:**
+  - For each of the 20 experiments, it waits until the download has finished and skips any experiment that
+    already has `metrics.csv`.
+  - It then runs `02_visualize`, `03_metrics` and `04_render3d`, 3 experiments at a time (about 10–12 min each).
+  - Each experiment's figures go to `outputs/stage1/<exp>/`, exactly as in §7.2.
+- **`05_compare.py`** puts all experiments side by side in `outputs/stage1/_comparison/`:
+  - `metrics_all.png`: SSA, optical diameter, density and ice pieces vs time, with one row per question:
+    - effect of the **gradient** (DF light at −3 °C; RG light at −3 °C)
+    - effect of **temperature** (RG light at −3, −8 and −17 °C, with line style = gradient)
+    - effect of **snow type and density** (DF, RG, FC, DH, light vs dense)
+  - `ssa_decay_summary.png`: % SSA lost over the experiment, as one bar per experiment.
+  - `start_end_gallery.png`: the centre 2.55 mm window at the first and last scan, for every experiment.
+  - `summary.csv`: start and end SSA, optical diameter and density, the largest change in one step, and
+    settling at the top.
+- **Empty scans** now give NaN metrics instead of crashing (`metrics.summary`).
+- **The broken 104 h scan of `RG_light_iso_3`** is not empty, so it shows up as a spike in that experiment's
+  curves (§2.6).
+- *Results: when the run finishes.*
 
 ---
 
