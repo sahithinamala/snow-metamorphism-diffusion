@@ -2,9 +2,9 @@
 .venv/
 __pycache__/
 *.pyc
-# large generated files: data cubes, checkpoints, logs, figures (regenerate with the stage scripts)
-outputs/
-*.log
+# large / regenerable outputs: training cube pairs, generated samples, model checkpoints
+outputs/**/patches_*.npz
+outputs/stage4/pairs/
+outputs/**/samples.npz
 *.pt
-*.npz
-*.npy
+# everything else in outputs/ (figures, csv tables, logs, json, small npz/npy) IS committed

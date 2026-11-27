@@ -1,0 +1,34 @@
+
+=== DF_light_grad_10_3: decomposing / fragmented precipitation particles, light snow, gradient 10 K/m, mean temperature -3 °C
+    shape (42, 900, 1300, 1300), attrs {}
+    loaded 64 GB in 88s
+    settling: top sinks 170 voxels, bottom 12
+    3280 pairs (2624 train / 656 val) -> DF_light_grad_10_3.npz  [11.3 min]
+
+=== DF_light_grad_40_3: decomposing / fragmented precipitation particles, light snow, gradient 40 K/m, mean temperature -3 °C
+    shape (42, 900, 1300, 1300), attrs {}
+    loaded 64 GB in 37s
+    settling: top sinks 266 voxels, bottom 18
+    3280 pairs (2624 train / 656 val) -> DF_light_grad_40_3.npz  [6.8 min]
+
+=== DF_light_grad_100_3: decomposing / fragmented precipitation particles, light snow, gradient 100 K/m, mean temperature -3 °C
+    shape (41, 900, 1300, 1300), attrs {}
+    loaded 62 GB in 32s
+    settling: top sinks 4 voxels, bottom 6
+    3180 pairs (2544 train / 636 val) -> DF_light_grad_100_3.npz  [6.2 min]
+
+=== DF_light_iso_3: decomposing / fragmented precipitation particles, light snow, gradient 0 K/m, mean temperature -3 °C
+    shape (42, 900, 1300, 1300), attrs {}
+    loaded 64 GB in 49s
+    settling: top sinks 144 voxels, bottom 8
+    3280 pairs (2624 train / 656 val) -> DF_light_iso_3.npz  [6.3 min]
+
+=== DF_light_iso_8: decomposing / fragmented precipitation particles, light snow, gradient 0 K/m, mean temperature -8 °C
+    shape (42, 900, 1300, 1300), attrs {}
+    loaded 64 GB in 39s
+    settling: top sinks 65 voxels, bottom 3
+    3280 pairs (2624 train / 656 val) -> DF_light_iso_8.npz  [6.6 min]
+
+=== DH_light_iso_3: depth hoar, light snow, gradient 0 K/m, mean temperature -3 °C
+    shape (42, 900, 1300, 1300), attrs {}
+    loaded 64 GB in 41s

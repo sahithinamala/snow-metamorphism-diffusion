@@ -1,0 +1,14 @@
+[21:56:33] DF_light_iso_8_seg.zarr.zip: HTTP 503 (staging from tape), retry in 30 s
+[21:57:04] DF_light_iso_8_seg.zarr.zip: HTTP 503 (staging from tape), retry in 30 s
+[21:57:35] DF_light_iso_8_seg.zarr.zip: HTTP 503 (staging from tape), retry in 30 s
+[21:58:06] DF_light_iso_8_seg.zarr.zip: HTTP 503 (staging from tape), retry in 30 s
+[21:58:37] DF_light_iso_8_seg.zarr.zip: HTTP 503 (staging from tape), retry in 30 s
+[21:59:07] DF_light_iso_8_seg.zarr.zip: HTTP 503 (staging from tape), retry in 30 s
+[21:59:38] DF_light_iso_8_seg.zarr.zip: HTTP 503 (staging from tape), retry in 30 s
+[22:00:09] DF_light_iso_8_seg.zarr.zip: HTTP 503 (staging from tape), retry in 30 s
+[22:00:39] DF_light_iso_8_seg.zarr.zip: HTTP 503 (staging from tape), retry in 30 s
+[22:01:10] DF_light_iso_8_seg.zarr.zip: HTTP 503 (staging from tape), retry in 30 s
+[22:01:41] DF_light_iso_8_seg.zarr.zip: HTTP 503 (staging from tape), retry in 30 s
+downloading DF_light_iso_8_seg.zarr.zip ...
+unzipping into /home/ubuntu/us-west-3-fs/sahithi/_exp/data/DF_light_iso_8_seg ...
+done: /home/ubuntu/us-west-3-fs/sahithi/_exp/data/DF_light_iso_8_seg

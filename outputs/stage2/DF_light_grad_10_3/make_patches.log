@@ -1,0 +1,45 @@
+  loaded scan 0 (0 h) in 5.8s
+  loaded scan 6 (24 h) in 5.9s
+  loaded scan 1 (4 h) in 6.3s
+  loaded scan 7 (28 h) in 5.9s
+  loaded scan 2 (8 h) in 5.5s
+  loaded scan 8 (32 h) in 7.9s
+  loaded scan 3 (12 h) in 5.9s
+  loaded scan 9 (36 h) in 8.3s
+  loaded scan 4 (16 h) in 5.5s
+  loaded scan 10 (40 h) in 7.9s
+  loaded scan 5 (20 h) in 5.3s
+  loaded scan 11 (44 h) in 7.4s
+  loaded scan 12 (48 h) in 7.0s
+  loaded scan 13 (52 h) in 8.2s
+  loaded scan 14 (56 h) in 7.2s
+  loaded scan 15 (60 h) in 7.1s
+  loaded scan 16 (64 h) in 7.4s
+  loaded scan 17 (68 h) in 6.0s
+  loaded scan 18 (72 h) in 8.1s
+  loaded scan 19 (76 h) in 9.8s
+  loaded scan 20 (80 h) in 5.8s
+  loaded scan 21 (84 h) in 6.2s
+  loaded scan 22 (88 h) in 6.8s
+  loaded scan 23 (92 h) in 6.8s
+  loaded scan 24 (96 h) in 7.1s
+  loaded scan 25 (100 h) in 5.9s
+  loaded scan 26 (104 h) in 6.4s
+  loaded scan 27 (108 h) in 6.3s
+  loaded scan 28 (112 h) in 5.1s
+  loaded scan 29 (116 h) in 5.7s
+  loaded scan 30 (120 h) in 6.1s
+  loaded scan 31 (124 h) in 6.0s
+  loaded scan 32 (128 h) in 5.7s
+  loaded scan 33 (132 h) in 5.4s
+  loaded scan 34 (136 h) in 5.0s
+  loaded scan 35 (140 h) in 5.3s
+  loaded scan 36 (144 h) in 5.6s
+  loaded scan 37 (148 h) in 5.3s
+  loaded scan 38 (152 h) in 5.7s
+  loaded scan 39 (156 h) in 6.8s
+  loaded scan 40 (160 h) in 5.6s
+  loaded scan 41 (164 h) in 5.4s
+train: 14400 pairs
+val: 2880 pairs
+saved /lambda/nfs/us-west-3-fs/sahithi/_exp/code/outputs/stage2/DF_light_grad_10_3/patches_k6_n64.npz

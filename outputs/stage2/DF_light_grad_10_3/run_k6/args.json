@@ -1,0 +1,9 @@
+{
+ "name": "DF_light_grad_10_3",
+ "k": 6,
+ "n": 64,
+ "steps": 6000,
+ "batch": 16,
+ "lr": 0.002,
+ "eval_every": 250
+}

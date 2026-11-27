@@ -1,0 +1,23 @@
+train 28800 real cubes, val 5760
+denoiser: 6.32 M parameters
+step   1000  train 0.1673  val(EMA) by t: t10=0.7792 t100=0.3581 t300=0.2315 t600=0.1886 t900=0.1760  3.8 min
+step   2000  train 0.0254  val(EMA) by t: t10=0.2396 t100=0.0575 t300=0.0309 t600=0.0177 t900=0.0092  6.8 min
+step   3000  train 0.0119  val(EMA) by t: t10=0.1075 t100=0.0186 t300=0.0150 t600=0.0112 t900=0.0046  9.7 min
+step   4000  train 0.0102  val(EMA) by t: t10=0.0588 t100=0.0085 t300=0.0103 t600=0.0090 t900=0.0031  12.7 min
+step   5000  train 0.0090  val(EMA) by t: t10=0.0450 t100=0.0054 t300=0.0086 t600=0.0082 t900=0.0026  15.7 min
+step   6000  train 0.0081  val(EMA) by t: t10=0.0363 t100=0.0040 t300=0.0077 t600=0.0077 t900=0.0024  18.6 min
+step   7000  train 0.0079  val(EMA) by t: t10=0.0318 t100=0.0033 t300=0.0072 t600=0.0075 t900=0.0023  21.6 min
+step   8000  train 0.0263  val(EMA) by t: t10=0.0665 t100=0.0402 t300=0.0441 t600=0.0439 t900=0.0329  24.6 min
+step   9000  train 0.0081  val(EMA) by t: t10=0.0355 t100=0.0083 t300=0.0124 t600=0.0135 t900=0.0082  27.6 min
+step  10000  train 0.0069  val(EMA) by t: t10=0.0259 t100=0.0039 t300=0.0077 t600=0.0083 t900=0.0032  30.5 min
+step  11000  train 0.0067  val(EMA) by t: t10=0.0219 t100=0.0026 t300=0.0065 t600=0.0072 t900=0.0023  33.5 min
+step  12000  train 0.0064  val(EMA) by t: t10=0.0208 t100=0.0021 t300=0.0060 t600=0.0069 t900=0.0021  36.4 min
+step  13000  train 0.0063  val(EMA) by t: t10=0.0202 t100=0.0019 t300=0.0058 t600=0.0068 t900=0.0020  39.3 min
+step  14000  train 0.0059  val(EMA) by t: t10=0.0179 t100=0.0017 t300=0.0055 t600=0.0067 t900=0.0020  42.2 min
+step  15000  train 0.0059  val(EMA) by t: t10=0.0174 t100=0.0016 t300=0.0053 t600=0.0066 t900=0.0019  45.3 min
+step  16000  train 0.0144  val(EMA) by t: t10=0.0264 t100=0.0072 t300=0.0106 t600=0.0122 t900=0.0078  48.3 min
+step  17000  train 0.0058  val(EMA) by t: t10=0.0208 t100=0.0027 t300=0.0062 t600=0.0075 t900=0.0029  51.2 min
+step  18000  train 0.0053  val(EMA) by t: t10=0.0166 t100=0.0018 t300=0.0052 t600=0.0066 t900=0.0021  54.2 min
+step  19000  train 0.0054  val(EMA) by t: t10=0.0150 t100=0.0015 t300=0.0049 t600=0.0065 t900=0.0019  57.1 min
+step  20000  train 0.0054  val(EMA) by t: t10=0.0140 t100=0.0013 t300=0.0048 t600=0.0064 t900=0.0019  60.0 min
+done; saved to /lambda/nfs/us-west-3-fs/sahithi/_exp/code/outputs/stage3/ddpm_uncond
