@@ -1,289 +1,712 @@
-# Snow metamorphism: from data to conditional diffusion
+# Snow metamorphism: from 3D X-ray data to conditional diffusion
 
-Learning project: predict how a 3D snow microstructure evolves, first with a simple network, then with a
-conditional diffusion model, using real X-ray tomography time series.
+A learning project, built from scratch: **predict how the 3D microstructure of snow changes over time**, using
+real X-ray tomography time series. It goes step by step, from opening the data, to a simple neural-network
+baseline, to a diffusion model, to a diffusion model conditioned on temperature, and finally to a research test
+on conditions the model has never seen.
 
-Data: Dick et al. 2026, PANGAEA [10.1594/PANGAEA.992556](https://doi.org/10.1594/PANGAEA.992556),
-paper [10.5194/essd-2026-36](https://doi.org/10.5194/essd-2026-36). Downloaded to
-`/home/ubuntu/us-west-3-fs/sahithi/_exp/data/` as unzipped zarr folders, `<name>_seg/<name>_seg.zarr/array`,
-plus `Videos/`. All 20 experiments are being fetched with `stage1_explore/00_download.py`, 2 at a time.
+Every script is commented to explain the concepts it uses, and this README records not only *what* was done
+but *why*, what went wrong, and what was learned.
 
-## Setup
+**Contents**
+1. [Background: what is snow metamorphism?](#1-background-what-is-snow-metamorphism)
+2. [The dataset](#2-the-dataset)
+3. [Setup, hardware, git](#3-setup-hardware-git)
+4. [Repository layout](#4-repository-layout)
+5. [Glossary of concepts](#5-glossary-of-concepts)
+6. [Roadmap and status](#6-roadmap-and-status)
+7. [Stage 1: Understand the dataset](#7-stage-1-understand-the-dataset)
+8. [Stage 2: Simple prediction baseline](#8-stage-2-simple-prediction-baseline)
+9. [Stage 3: Diffusion model](#9-stage-3-diffusion-model-unconditional)
+10. [Stage 4: Environmental conditioning](#10-stage-4-environmental-conditioning)
+11. [Stage 5: Research experiments](#11-stage-5-research-experiments)
+12. [Problems met and decisions taken](#12-problems-met-and-decisions-taken)
+13. [Run times and resources](#13-run-times-and-resources)
+14. [Open questions and next steps](#14-open-questions-and-next-steps)
+15. [References](#15-references)
+
+---
+
+## 1. Background: what is snow metamorphism?
+
+Snow on the ground is a porous 3D mesh of ice grains and air (typically 70–95% air). It is never at rest:
+- **Water vapour** constantly leaves some ice surfaces (sublimation) and freezes onto others (deposition).
+- **Without a temperature gradient** (isothermal), curvature drives this:
+  - Sharp tips and thin branches have a slightly higher vapour pressure, so they shrink.
+  - Flatter and concave parts grow.
+  - Result: **grains round off and coarsen.**
+- **With a temperature gradient** (warmer below, colder above, as in a real snowpack):
+  - Vapour flows from warm to cold, giving faceted crystals and eventually **depth hoar**, large cup-shaped crystals.
+  - Depth hoar layers are weak, and a major cause of avalanches.
+- The snow also **settles** (compacts) under its own weight.
+
+These changes control the snow's mechanical strength, how it reflects sunlight, and how heat and air move
+through it, so predicting them matters for avalanche forecasting, climate models and remote sensing.
+
+The single most important number describing this evolution is the **specific surface area (SSA)**: ice surface
+area per kg of ice. Thin needles have a lot of surface (high SSA); round grains have little (low SSA).
+Metamorphism almost always makes SSA go down over time.
+
+---
+
+## 2. The dataset
+
+### 2.1 Source
+- **Dataset:** Dick, Calonne, Hagenmuller & Laurent (2026). *Time series and videos of 3D snow images: 20
+  scenarios of dry snow metamorphism monitored by X-ray tomography.* PANGAEA,
+  https://doi.org/10.1594/PANGAEA.992556
+- **Paper:** *Monitoring dry snow metamorphism using 4D tomography across 20 experimental conditions*, Earth
+  Syst. Sci. Data, https://doi.org/10.5194/essd-2026-36
+- **Downloaded to:** `/home/ubuntu/us-west-3-fs/sahithi/_exp/data/`
+  - `<name>_seg/<name>_seg.zarr/array/` per experiment (unzipped).
+  - `Videos/` holds 20 mp4s plus `Readme.txt`.
+  - About 140 GB when complete.
+
+### 2.2 What was measured
+- A small snow sample (~1 cm) sits in a cold room for **7 days**.
+- An X-ray CT scanner takes a 3D image of it **every 4 hours**, at **8.5 µm** resolution.
+- Each 3D image was **segmented** by the authors, so every voxel is labelled **0 = air** or **1 = ice**.
+- **20 experiments** vary the conditions:
+
+| experiment | snow type | density | gradient (K/m) | mean temp (°C) | used for |
+|---|---|---|---|---|---|
+| DF_light_grad_10_3 | DF | light | 10 | −3 | train |
+| DF_light_grad_40_3 | DF | light | 40 | −3 | train |
+| DF_light_grad_100_3 | DF | light | 100 | −3 | train (41 scans, see §2.6) |
+| DF_light_iso_3 | DF | light | 0 | −3 | train |
+| DF_light_iso_8 | DF | light | 0 | −8 | **held out** |
+| DH_light_iso_3 | DH | light | 0 | −3 | train |
+| FC_light_iso_3 | FC | light | 0 | −3 | train |
+| RG_dense_grad_10_3 | RG | dense | 10 | −3 | train |
+| RG_dense_grad_40_3 | RG | dense | 40 | −3 | train |
+| RG_dense_grad_100_3 | RG | dense | 100 | −3 | train |
+| RG_light_grad_10_3 | RG | light | 10 | −3 | train |
+| RG_light_grad_10_8 | RG | light | 10 | −8 | **held out** |
+| RG_light_grad_10_17 | RG | light | 10 | −17 | train |
+| RG_light_grad_40_3 | RG | light | 40 | −3 | train |
+| RG_light_grad_40_8 | RG | light | 40 | −8 | **held out** (scans 148–164 h missing) |
+| RG_light_grad_40_17 | RG | light | 40 | −17 | train |
+| RG_light_grad_100_3 | RG | light | 100 | −3 | train |
+| RG_light_grad_100_8 | RG | light | 100 | −8 | **held out** |
+| RG_light_grad_100_17 | RG | light | 100 | −17 | train |
+| RG_light_iso_3 | RG | light | 0 | −3 | train (scan at 104 h missing) |
+
+**Snow types** follow the international snow classification:
+- **DF**: decomposing and fragmented precipitation particles (broken-up fresh snow)
+- **RG**: rounded grains
+- **FC**: faceted crystals
+- **DH**: depth hoar
+
+**How to read a name:** `RG_light_grad_40_8` means rounded grains, light density, temperature gradient
+40 K/m, mean temperature −8 °C. `iso` means no gradient (0 K/m).
+
+### 2.3 One experiment = one 4D array
+```
+a.shape = (t, z, y, x) = (42, 900, 1300, 1300),  dtype uint8,  values 0 (air) / 1 (ice)
+```
+| axis | meaning | size | physical size |
+|---|---|---|---|
+| **t** | scan number (time); scan t was taken at t × 4 h | 42 (0 … 164 h) | 7 days |
+| **z** | height in the sample; **z = 0 is the bottom** (found in Stage 1 from the settling) | 900 | 7.65 mm |
+| **y, x** | horizontal position | 1300 each | 11.05 mm each |
+
+- **One scan** is 900 × 1300 × 1300 = 1.5 billion voxels = **1.5 GB** in memory.
+- **The whole experiment** is **64 GB** in memory, but only about 4.8 GB on disk, because it's compressed.
+- **Constants:**
+  - `VOXEL_UM = 8.5` and `HOURS_PER_SCAN = 4` come from the PANGAEA abstract, not from the files (whose
+    attributes are empty).
+  - Cross-check: 41 intervals × 4 h = 164 h ≈ 7 days.
+  - `ICE_DENSITY = 917 kg/m³` is a physical constant.
+
+### 2.4 How it is stored on disk: zarr
+```
+DF_light_grad_10_3_seg.zarr/array/
+ ├── .zarray      text file: shape [42,900,1300,1300], chunks [3,113,163,163], dtype uint8, compressor blosc/lz4
+ ├── 0.0.0.0      one compressed block (~0.6–0.8 MB)
+ ├── 0.0.0.1
+ ├── ...
+ └── 13.7.7.7     7,168 block files in total
+```
+- **The array is cut into blocks** of 3 scans × 113 heights × 163 rows × 163 columns. Each block is one file.
+- **The file name is the block's address**, `t.z.y.x`, as block indices. For example, `0.3.4.4` is scans 0–2,
+  heights 339–451, rows 652–814 and columns 652–814: a ~1 × 1.4 × 1.4 mm piece of snow at 0, 4 and 8 h.
+- **Block counts:** 42/3 = 14 time-blocks, and 8 blocks along each of z, y and x, so 14 × 8 × 8 × 8 = 7,168.
+- **Compression works very well:** one block is 9 MB raw and 0.6 MB compressed, because snow is mostly air
+  (long runs of 0).
+- **Reading only touches the blocks it needs.** When you slice `a[...]`, zarr finds the blocks that overlap,
+  decompresses only those, and stitches them together.
+- **Verified:** decoding `0.3.4.4` by hand gives exactly `a[0:3, 339:452, 652:815, 652:815]`.
+
+```python
+from snowlib.dataset import open_experiment
+a = open_experiment("DF_light_grad_10_3")     # lazy: reads only .zarray
+a[10, 450]                                    # one horizontal slice at 40 h, 1300×1300   (~0.2 s)
+a[10, 400:464, 600:664, 600:664]              # one 64³ cube                              (~0.04 s)
+a[10]                                         # one full scan, 1.5 GB                     (~7 s)
+# never a[:]  -> 64 GB
+```
+Small cubes are fastest because they touch few blocks. That's one reason all models train on 64³ cubes.
+
+### 2.5 Downloading (`stage1_explore/00_download.py`)
+- **PANGAEA stores large files on tape.** The first request returns **HTTP 503 "loading from tape"**. After
+  roughly 1–5 minutes the file is staged and the download starts. The script retries every 30 s.
+- **Request only about 2 files at a time.** Six parallel requests got refused.
+- Each zip is downloaded, unzipped into `<name>_seg/` and then deleted.
+
+### 2.6 Data quirks found
+- **The top z layer (z = 899) is empty** in 37 of 42 scans of DF_light_grad_10_3, an edge artefact. All
+  cube cutting stops at z ≤ 898.
+- **`DF_light_grad_100_3` has 41 scans, not 42**, and the authors' Readme doesn't mention it.
+  - No step shows the doubled change that a missing *middle* scan would produce.
+  - So most likely the last scan (164 h) is missing, and t × 4 h stays correct. *Likely, not confirmed.*
+- **Missing scans listed by the authors:** `RG_light_iso_3` has no scan at 104 h, and `RG_light_grad_40_8`
+  has none from 148 to 164 h. The Stage 4 pair builder detects empty scans and skips them.
+
+---
+
+## 3. Setup, hardware, git
+
 ```bash
 cd /home/ubuntu/us-west-3-fs/sahithi/_exp/code
-source .venv/bin/activate   # python 3.10: zarr<3, numpy, scipy, scikit-image, matplotlib, pandas, torch 2.6 (CUDA)
+source .venv/bin/activate        # Python 3.10 virtualenv (no conda on this machine)
+pip install -r requirements.txt  # torch 2.6 (CUDA 12.4), zarr 2.18 (<3), numcodecs, numpy, scipy,
+                                 # scikit-image, matplotlib, pandas, imageio, pillow
 ```
-Hardware used: 1× H100 80 GB, 221 GB RAM.
+- **Hardware:** 1× NVIDIA H100 80 GB, 221 GB RAM, 26 CPU cores.
+- **GitHub:** https://github.com/sahithinamala/snow-metamorphism-diffusion (branch `main`).
+  - **In git:** all code, this README, and the small outputs (figures, csv tables, logs, json).
+  - **Not in git** (`.gitignore`): `.venv/`, training cube pairs (`patches_*.npz`, `outputs/stage4/pairs/`),
+    generated samples (`samples.npz`) and model checkpoints (`*.pt`). They're too large for GitHub's 100 MB
+    file limit. All except the checkpoints are regenerated by the scripts; checkpoints need retraining.
 
-## Layout
+---
+
+## 4. Repository layout
+
 ```
-snowlib/                 shared code, used by every stage
-  dataset.py             find/open experiments, decode conditions from names, constants
-  metrics.py             ice fraction, density, SSA, grain size, change between scans
-  alignment.py           measure the settling and track snow through it (Stage 2+)
-  torch_data.py          PyTorch datasets: CubePairs, Cubes (Stage 3), CondPairs (Stage 4+, with conditions)
-  models.py              UNet3D (Stage 2) and DenoiserUNet3D (Stage 3+, takes noise level + conditions)
-  diffusion.py           DDPM maths: schedule, forward noising, ε/v-prediction loss, DDPM + fast DDIM sampling
-  physics.py             physics baseline: curvature-driven coarsening + Arrhenius rate law (Stage 5)
-stage1_explore/          00 download, 01 inspect, 02 visualize, 03 metrics, 04 render3d
-stage2_baseline/         01 alignment, 02 make_patches, 03 train, 04 evaluate
-stage3_diffusion/        01 forward_diffusion, 02 train_ddpm, 03 sample
-stage4_conditional/      01 make_pairs, 02 train (--kind diffusion|unet), 03 demo
-stage5_research/         01 calibrate_physics, 02 evaluate
-outputs/stage{1..5}/     figures, csv tables, logs (in git) + checkpoints, cube pairs, samples (NOT in git: too
-                         large for GitHub's 100 MB file limit; regenerate with the scripts, see .gitignore)
+README.md, requirements.txt, .gitignore
+snowlib/                       shared library, used by every stage
+  dataset.py                   paths, constants, open_experiment(), Experiment (decodes conditions from the name,
+                               cond_vector() for Stage 4), load_scan(), center_crop()
+  metrics.py                   ice_fraction, snow_density, surface area (marching cubes), ssa, optical_diameter,
+                               n_ice_pieces, vertical_profile, change between scans, surface_per_ice_voxel
+  alignment.py                 measure_z_shifts() (settling per height per 4 h step), track_z() (follow snow down)
+  torch_data.py                PyTorch datasets: CubePairs (Stage 2), Cubes (Stage 3), CondPairs (Stage 4+)
+  models.py                    UNet3D (Stage 2); timestep_embedding, ResBlock, DenoiserUNet3D (Stage 3+)
+  diffusion.py                 cosine/linear schedules, Diffusion: q_sample, loss (ε or v), to_x0_eps,
+                               sample (DDPM, 1000 steps), sample_fast (DDIM, e.g. 100 steps)
+  physics.py                   physics baseline: coarsen() (blur + volume-preserving threshold), ArrheniusRate
+stage1_explore/                00_download, 01_inspect, 02_visualize, 03_metrics, 04_render3d
+stage2_baseline/               01_alignment, 02_make_patches, 03_train, 04_evaluate
+stage3_diffusion/              01_forward_diffusion, 02_train_ddpm, 03_sample
+stage4_conditional/            01_make_pairs, 02_train (--kind diffusion | unet), 03_demo
+stage5_research/               01_calibrate_physics, 02_evaluate
+outputs/
+  stage1/<exp>/                Stage 1 figures + metrics.csv
+  stage2/<exp>/                z_shifts.npz, alignment_check.png, patches_k6_n64.npz, run_k6/ (model, curves, eval)
+  stage3/                      forward_process.png, ddpm_uncond_eps/ (run 1), ddpm_uncond_v/ (run 2)
+  stage4/                      alignment/<exp>.npz, pairs/<exp>.npz, diffusion_holdout-8/, unet_holdout-8/
+  stage5/                      physics_calibration.*, per_cube.csv, summary.csv, figures
+  download_logs/               one log per downloaded experiment
 ```
+Scripts add the project root to `sys.path` themselves, so run them from the project folder:
+`python stage2_baseline/03_train.py ...`.
 
-## The data in brief
-- **What it is:** 20 experiments. Each one is a ~1 cm snow sample kept 7 days in a cold room and CT-scanned every 4 h.
-- **One experiment** is one zarr array `a` of shape `(t, z, y, x) = (42, 900, 1300, 1300)`, uint8.
-  - Values: **0 = air, 1 = ice**. Voxel size is 8.5 µm.
-  - **t** is time: scan t was taken at t × 4 h.
-  - **z** is height: 0 is the bottom of the sample.
-  - **y, x** are horizontal position.
-- **Conditions are in the name:** `DF_light_grad_10_3` means snow type DF, light density, temperature
-  gradient 10 K/m (`iso` = 0), mean temperature −3 °C.
-- **How it's stored:** zarr cuts the array into 7,168 compressed blocks of 3 × 113 × 163 × 163, one file
-  each, named by block index `t.z.y.x`. Slicing `a[...]` reads only the blocks it needs.
-  - One scan is 1.5 GB in RAM and the full series is 64 GB.
-  - So always read slices or cubes (`a[t, z]`, `a[t, z0:z1, y0:y1, x0:x1]`), never `a[:]`.
+---
 
-## Roadmap
-| Stage | Goal | Status |
+## 5. Glossary of concepts
+
+| term | meaning |
+|---|---|
+| **voxel** | 3D pixel. Here an 8.5 µm cube that is either ice (1) or air (0) |
+| **scan / time step** | one complete 3D image; scans are 4 h apart |
+| **cube / patch, 64³** | a 64 × 64 × 64-voxel piece cut out of a scan, 0.54 mm wide, a few grains. Training unit for all models |
+| **settling** | the snow column compacting downward over time. Nearly 0 at the bottom, largest at the top |
+| **tracking** | following a piece of snow through the settling, so "now" and "later" cubes contain the same snow |
+| **pair** | one training example: (cube now, same snow Δt later) [+ conditions in Stage 4] |
+| **train / val split** | train on x < 800, validate on x ≥ 864 (a 64-voxel gap), so validation snow is never seen in training |
+| **held-out condition** | Stage 5: whole experiments (all −8 °C runs) left out of training completely |
+| **ice fraction** | share of voxels that are ice (~0.1 for this snow) |
+| **density** | ice fraction × 917 kg/m³ |
+| **SSA** | specific surface area = ice surface area / ice mass (m²/kg). High = thin, detailed; low = rounded, coarse |
+| **surface per ice voxel** | SSA proxy used for small cubes: marching-cubes surface area / number of ice voxels |
+| **optical diameter** | 6 / (917 · SSA): the diameter of spheres with the same SSA, an intuitive "grain size" |
+| **marching cubes** | algorithm that builds a smooth triangle mesh of the ice surface, used for areas and 3D renders |
+| **IoU** | intersection over union of ice: \|pred ∧ true\| / \|pred ∨ true\|. 1 = identical |
+| **change recall** | of the voxels that really changed, the share the method got right. Copying scores 0 |
+| **SSA ratio** | predicted surface / true surface. 1 = right; > 1 too detailed; < 1 too smooth |
+| **BCE** | binary cross-entropy: the standard loss for predicting 0/1 per voxel |
+| **U-Net** | encoder–decoder CNN with skip connections. Sees context, keeps fine detail |
+| **diffusion model (DDPM)** | learns to remove noise step by step; generating = start from noise and denoise 1,000 times |
+| **forward process** | x_t = √ᾱ_t · x0 + √(1−ᾱ_t) · ε: real data gradually buried in Gaussian noise ε |
+| **ᾱ_t (alpha-bar)** | share of the original signal left at noise level t: 1 → 0 |
+| **noise schedule** | how fast ᾱ falls with t. *Cosine* (used) is gradual; *linear* (original DDPM) is too fast for small volumes |
+| **ε-prediction** | the network predicts the noise. Unstable at very high noise for our data (see Stage 3) |
+| **v-prediction** | the network predicts v = √ᾱ·ε − √(1−ᾱ)·x0. Stable at every noise level |
+| **EMA** | exponential moving average of the weights (0.999). Smoother, better samples |
+| **DDIM** | sampler that skips noise levels (e.g. 100 instead of 1,000), with the same trained model |
+| **conditioning** | extra inputs that steer the model: the snow now (as a channel) and [temperature, gradient, Δt] (as a vector) |
+| **augmentation** | random y/x flips and y↔x swaps of training cubes. Never along z, because gravity and the gradient act along z |
+
+---
+
+## 6. Roadmap and status
+
+| stage | goal | status |
 |---|---|---|
-| 1 Understand | download, open, visualise, quantify change per 4 h | **done** (DF_light_grad_10_3) |
-| 2 Baseline | 3D U-Net: cube now → same snow 24 h later; data, loss, evaluation | **done** |
-| 3 Diffusion | unconditional DDPM on 64³ cubes: forward noise, ε/v-prediction, reverse sampling | run 1 (ε) failed and diagnosed; **run 2 (v) training** |
-| 4 Conditioning | condition on initial structure + temperature + gradient + Δt | code written and smoke-tested; **building data** (downloads running) |
-| 5 Research | hold out a condition, predict it, compare vs. real scans, baseline and physics | code written; waits for Stage 4 models |
+| 1 Understand | download, open, visualise, quantify change every 4 h | **done** (DF_light_grad_10_3) |
+| 2 Baseline | 3D U-Net: cube now → same snow 24 h later | **done** |
+| 3 Diffusion | unconditional DDPM: noise, ε/v-prediction, loss, sampling | **done**: run 1 (ε) failed, diagnosed; run 2 (v) generates realistic snow (§9.6) |
+| 4 Conditioning | + initial structure, temperature, gradient, Δt | code written and smoke-tested; data being built |
+| 5 Research | hold out −8 °C, compare diffusion vs U-Net vs physics vs real | code written; waits for Stage 4 models |
 
 ---
 
-## Stage 1: Understand the dataset
-```bash
-python stage1_explore/00_download.py DF_light_grad_10_3   # waits for PANGAEA tape staging, unzips
-python stage1_explore/01_inspect.py  DF_light_grad_10_3   # shape, size, values
-python stage1_explore/02_visualize.py DF_light_grad_10_3  # slices, zoom, change maps, gif (~30 s)
-python stage1_explore/03_metrics.py  DF_light_grad_10_3   # SSA, density, ... for all 42 scans (~10 min)
-python stage1_explore/04_render3d.py DF_light_grad_10_3   # 3D surface render (~1 min)
-```
-Outputs: `outputs/stage1/DF_light_grad_10_3/`.
+## 7. Stage 1: Understand the dataset
 
-**Findings**
-- **The transformation is visible.** At 0 h the ice is thin needles and broken branches (fresh-snow
-  fragments). By 164 h it's fewer, thicker, rounded grains. See `zoom_over_time.png` and `render3d.png`.
-- **Each 4 h step is small.** Only 0.8–2.8% of voxels flip, and gained ≈ lost: ice is redistributed, not
-  created. The change happens as thin rims on grain surfaces (`change_maps.png`).
-- **Numbers over 7 days** (`metrics_over_time.png`, `metrics.csv`; computed on the centre 400³ cube):
+**Goal:** download the data, open the 3D volumes, *see* the ice and air, and measure how the structure changes
+every 4 hours.
 
-  | | 0 h | 164 h | |
+### 7.1 Scripts
+| script | what it does | time |
+|---|---|---|
+| `00_download.py <name> …` | download + unzip from PANGAEA (handles tape staging) | 3–15 min each |
+| `01_inspect.py <name>` | shape, sizes, chunking, values (prints only) | seconds |
+| `02_visualize.py <name>` | slices, zoom, change maps, timelapse gif | 30 s |
+| `03_metrics.py <name>` | ice fraction, density, SSA, grain size, pieces, vertical profiles, change per step, for all 42 scans | ~10 min |
+| `04_render3d.py <name>` | 3D surface render of a 1.36 mm cube at 0 h and 164 h | ~1 min |
+
+### 7.2 Output files (`outputs/stage1/DF_light_grad_10_3/`)
+White = ice, black = air in every image.
+- **`slices_over_time.png`:** the whole sample at 0, 32, 64, 96, 128 and 164 h. Top row is a horizontal cut at
+  mid-height (11 × 11 mm, seen from above). Bottom row is a vertical cut (11 mm wide × 7.7 mm tall, bottom
+  at the bottom).
+- **`zoom_over_time.png`:** a 2.55 × 2.55 mm window at the centre, the same 6 times. Individual grains are visible.
+- **`zoom_timelapse.gif`:** that window through all 42 scans.
+- **`change_maps.png`:** one 4-h step at 5 moments: grey = ice in both scans, green = ice appeared, red = ice
+  vanished. Some green/red pairs on opposite sides of a grain are settling (movement), not growth.
+- **`render3d.png`:** the ice surface (marching cubes) in a 160³ cube at 0 h and 164 h.
+- **`metrics_over_time.png`** + **`metrics.csv`:** 6 panels over time (whole-sample ice fraction; and, on the
+  central 400³ cube, density, SSA, optical diameter, number of ice pieces, plus % voxels gained/lost per step).
+- **`vertical_profiles.png`** + `.npy`: ice fraction of every horizontal layer. Left: the profile at 6 times.
+  Right: the change vs 0 h as a height × time map.
+
+### 7.3 Findings
+- **The transformation is clearly visible.** At 0 h: thin needles and broken branches. At 164 h: fewer,
+  thicker, rounded grains.
+- **Numbers over 7 days** (central 400³ cube):
+
+  | | 0 h | 164 h | change |
   |---|---|---|---|
-  | SSA (surface per kg of ice) | 64.7 m²/kg | 37.7 m²/kg | −42%, smooth decay: the clearest metamorphism signal |
+  | SSA | 64.7 m²/kg | 37.7 m²/kg | −42%, smooth monotonic decay: the clearest signal |
   | optical grain diameter | 101 µm | 174 µm | coarsening |
-  | density | 85 kg/m³ | 107 kg/m³ | mostly settling |
-  | separate ice pieces | 283 | 124 | small bits vanish or merge |
-- **The snow settles, which is important for everything after Stage 1.**
-  - The column compacts downward: about 0.3 voxel per 4 h near z = 0, and about 4 voxels per 4 h near the
-    top, which sinks 1.4 mm in total. So **z = 0 is the bottom**.
-  - A fixed (z, y, x) position does *not* follow the same grain over time.
-  - The settling is also visible as sloping stripes in `vertical_profiles.png`.
-- **Data quirk:** the last z layer (z = 899) is empty in 37 of 42 scans, so exclude it.
-- **Where the constants come from:** `VOXEL_UM` (8.5 µm) and `HOURS_PER_SCAN` (4) are from the PANGAEA
-  abstract, not the files. `ICE_DENSITY` (917 kg/m³) is a physical constant.
+  | density | 85 kg/m³ | 107 kg/m³ | mostly from settling |
+  | ice pieces | 283 | 124 | small fragments vanish or merge |
+- **Each 4-h step is a small edit.** 0.8–2.8% of voxels flip per step, with gained ≈ lost: ice is moved
+  around by vapour, not created or destroyed. Change is fastest around 60–100 h.
+- **The snow settles.**
+  - Comparing consecutive scans by phase correlation, the structure shifts **along z only**, by about
+    0.3 voxel per 4 h near z = 0 and up to 4–5 voxels per 4 h near the top. So z = 0 is the fixed bottom.
+  - The right panel of `vertical_profiles.png` shows it as downward-sloping stripes. The top ~1 mm loses
+    ice as the column sinks below it.
+  - **Consequence:** a fixed (z, y, x) position does *not* follow the same grain over time.
 
 ---
 
-## Stage 2: Simple prediction baseline
+## 8. Stage 2: Simple prediction baseline
+
+**Goal:** before diffusion, build a small network that predicts a future microstructure, and learn the
+machinery: loading 3D data, creating training samples, a loss, training, and evaluation.
+
+### 8.1 Scripts
 ```bash
-python stage2_baseline/01_alignment.py    DF_light_grad_10_3         # measure settling, check tracking (~3 min)
-python stage2_baseline/02_make_patches.py DF_light_grad_10_3 --k 6   # 64³ cube pairs, now -> +24 h (~6 min)
-python stage2_baseline/03_train.py        DF_light_grad_10_3 --k 6   # 3D U-Net, 6000 steps (~13 min)
-python stage2_baseline/04_evaluate.py     DF_light_grad_10_3 --k 6   # vs. copy / smooth baselines
+python stage2_baseline/01_alignment.py    DF_light_grad_10_3          # measure settling + check (~3 min)
+python stage2_baseline/02_make_patches.py DF_light_grad_10_3 --k 6    # cube pairs now -> +24 h (~6 min)
+python stage2_baseline/03_train.py        DF_light_grad_10_3 --k 6    # train 3D U-Net (~13 min)
+python stage2_baseline/04_evaluate.py     DF_light_grad_10_3 --k 6    # compare with baselines (~3 min)
 ```
-Outputs: `outputs/stage2/DF_light_grad_10_3/`. Key files: `alignment_check.png`, `run_k6/training_curves.png`,
-`run_k6/examples.png` and `run_k6/eval_summary.csv`.
 
-**Design**
-- **Task:** input is a 64³ cube at time t. The target is the *same snow* 6 scans (24 h) later, with its z
-  position tracked through the settling.
-- **Split by position:** train on x < 800, validate on x ≥ 864, so validation snow is never seen in training.
-  There are 14,400 training pairs and 2,880 validation pairs, stored bit-packed in `patches_k6_n64.npz`.
-- **Model and training:** a 3D U-Net (1.5 M parameters) trained with BCE loss. Augmentation flips and swaps
-  y/x only, never z, because gravity and the temperature gradient act along z.
+### 8.2 Step 1: undoing the settling (`snowlib/alignment.py`)
+- **Measure:** for each pair of consecutive scans, cut 7 horizontal slabs (128 thick, 384 × 384 wide) at
+  different heights. Phase cross-correlation (FFT-based, ¼-voxel precision) finds how far each slab moved in z.
+  Interpolating between slab heights gives the shift d_t(z).
+- **Track:** snow at height z at scan t sits at z − d_t(z) at scan t+1. Repeat for k steps.
+- **x/y shifts** are below 0.5 voxel, so they're ignored.
+- **Check** (`alignment_check.png`): the IoU between a cube and the "same" cube k scans later.
 
-**Findings**
-- **Tracking the settling is essential.** The IoU between a cube and the same snow 24 h later is 0.08 at the
-  same coordinates and 0.39 when tracked.
-- **Results** (mean over 2,880 validation cubes, predicting 24 h ahead):
-
-  | method | voxel acc | ice IoU | change recall | ice-frac error | SSA ratio |
-  |---|---|---|---|---|---|
-  | copy input | 0.919 | 0.420 | 0.00 | 0.011 | 1.08 |
-  | smooth input (σ=1) | 0.920 | 0.420 | 0.02 | 0.011 | 1.06 |
-  | 3D U-Net | **0.930** | **0.431** | **0.32** | 0.022 | **1.03** |
-
-  What the columns mean:
-  - *Change recall:* the share of voxels that really changed that the method got right.
-  - *SSA ratio:* predicted SSA ÷ true SSA. 1 is right; above 1 means not rounded enough.
-- **"Copy input" is a strong baseline**, because most voxels don't change. Voxel accuracy is misleading for
-  that reason, so judge with IoU, change recall and SSA instead.
-- **The U-Net learns real change** (32% change recall, SSA closest to the truth), but its probability map is
-  **blurry**. When unsure where an edge goes, it predicts about 50% along the whole uncertain area, and
-  thresholding then deletes that ice (the ice-fraction error doubles).
-  - This is the built-in limit of predicting one *average* future with a per-voxel loss.
-  - It's the reason for Stage 3.
-- **Small inconsistency:** the IoU printed in the training log pools all voxels (copy = 0.435), while the
-  table averages per cube (0.420).
-
----
-
-## Stage 3: Diffusion model (unconditional DDPM)
-```bash
-python stage3_diffusion/01_forward_diffusion.py   # visualise noising + schedules (no training, seconds)
-python stage3_diffusion/02_train_ddpm.py          # train the denoiser, 20k steps (~60 min)
-python stage3_diffusion/03_sample.py --n 64       # generate new cubes + compare with real snow (~5 min)
-```
-Outputs: `outputs/stage3/` (`forward_process.png`) and `outputs/stage3/ddpm_uncond/` (checkpoint
-`last.pt`, `training_curves.png`, `reverse_process.png`, `gallery.png`, `statistics.png`, `render3d_generated.png`).
-
-**Concepts** (the formulas are in `snowlib/diffusion.py`)
-- **Scaling:** air = −1 and ice = +1, because diffusion works on continuous values. Generated values > 0 count as ice.
-- **Forward diffusion** (fixed, nothing learned): `x_t = √ᾱ_t · snow + √(1−ᾱ_t) · noise`, for t = 0 … 999.
-  ᾱ_t is the share of the snow signal left, going from 1 (all snow) to 0 (all noise).
-- **Noise schedule:** we use *cosine* (Nichol & Dhariwal 2021), which removes the signal evenly over all
-  1,000 steps.
-  - The original *linear* schedule reaches pure noise by t ≈ 500, which wastes half the steps.
-  - Both are plotted in `forward_process.png`.
-- **Noise prediction and training loss:** pick a random t, noise a real cube to x_t, and ask the network for
-  the noise. The loss is `MSE(noise, model(x_t, t))`.
-- **The network** is `DenoiserUNet3D` (6.3 M parameters). It's a U-Net with residual blocks, and it is also
-  given the noise level t as a sinusoidal embedding added inside every block.
-- **EMA:** a slowly averaged copy of the weights (decay 0.999) is used for sampling, because it gives cleaner samples.
-- **Reverse diffusion / sampling:** start from pure noise and apply the denoiser 1,000 times. Each step
-  removes the predicted noise and adds back a little fresh noise, except at the last step.
-
-**What inference gives in Stage 3**
-- A brand-new 64³ ice/air cube that looks like real snow, and a different one for each starting noise.
-- It's not a prediction and can't be controlled: the model was trained on cubes from all 42 scans, so a
-  sample's "age" is random.
-- So it's judged by **distributions**: do generated cubes have the same spread of ice fraction, surface per
-  ice voxel (∝ SSA) and grain count as real cubes?
-- There's also a memorisation check: the closest training cube should not be a near-copy.
-
-**Findings**
-- **Run 1 used ε-prediction** (`outputs/stage3/ddpm_uncond_eps/`, 20k steps).
-  - **The shapes are right:** surface per ice voxel is 0.345, against 0.342 for real snow, and the grains are round and smooth.
-  - **The amount of ice is wrong:** an ice fraction of **0.255 against 0.108** real, and 19 separate pieces per cube against 5.6.
-  - **It doesn't memorise:** generated cubes are no closer to the training cubes than real held-out cubes are (best IoU 0.22 vs 0.22).
-- **Why it failed:**
-  - At t ≈ 999, ᾱ = 2.4×10⁻⁹. Turning a noise guess into a clean-cube guess divides by √ᾱ, which multiplies any error about 20,000×.
-  - Clamping that guess to [−1, 1] makes it ±1 at random, so the samples drift toward 50% ice.
-  - Without the clamp, values explode (±120) and cubes come out either all ice or no ice (per-cube sd 0.35).
-  - A more stable reverse-step formula didn't help, so the error is in the model's own predictions, not in the sampler.
-- **Fix:** **v-prediction** (`--pred v`, now the default), where the network predicts `v = √ᾱ·ε − √(1−ᾱ)·x0`.
-  - Both the clean cube and the noise can be recovered from v without dividing by anything small.
-  - Run 2 (`outputs/stage3/ddpm_uncond_v/`) is still training.
-    - At step 9,000 of 20,000, the validation loss per noise level is t10 = 0.035, t100 = 0.004, t300 = 0.009,
-      t600 = 0.020 and t900 = 0.065.
-    - With v the loss is now **highest at high noise**, where the model must guess the overall structure from
-      almost nothing. That's the sensible place for the difficulty, and the opposite of run 1, where it was
-      highest at t10.
-    - These numbers can't be compared directly with run 1, because the targets are different (v vs ε).
-    - Step 16,000 (48 min): t10 = 0.021, t100 = 0.002, t300 = 0.007, t600 = 0.018, t900 = 0.062.
-    - Samples are still to come.
-- **Lesson:** the textbook choice (ε) assumes data centred near 0. Our data is ~90% air, i.e. mostly −1, and
-  the cosine schedule's last steps are extreme, so a numerically stable parameterisation matters.
-
----
-
-## Stage 4: Environmental conditioning
-```bash
-python stage4_conditional/01_make_pairs.py                               # all experiments, waits for downloads (~7-11 min each)
-python stage4_conditional/02_train.py --kind diffusion --holdout -8     # conditional DDPM (~2.5 h)
-python stage4_conditional/02_train.py --kind unet      --holdout -8     # same-size conditional U-Net baseline (~30 min)
-python stage4_conditional/03_demo.py  --holdout -8                      # does the model respond to the conditions?
-```
-**Design**
-- **Inference** is `noise + snow now + [temperature, gradient, Δt] → snow Δt later`.
-  - The snow now goes in as a 2nd input channel.
-  - The conditions are a vector scaled to about 0–1 (`Experiment.cond_vector`) and added to the
-    noise-level embedding inside every block.
-  - Snow type and density are *not* given as numbers; the model sees them in the structure.
-- **Pairs** (`01_make_pairs.py`):
-  - Every experiment is loaded fully into RAM (64 GB, about 90 s with 8 threads) and its own settling is measured.
-  - Then, for every start scan t and horizon **Δt ∈ {4, 12, 24, 48, 96} h**, 64³ cube pairs are cut:
-    16 from the train side (x < 800) and 4 from the val side (x ≥ 864).
-  - That's about 3,280 pairs per experiment, saved to `outputs/stage4/pairs/<exp>.npz`.
-  - Empty or missing scans are detected and skipped (the Readme warns about two experiments).
-- **Training** (`02_train.py`):
-  - `--holdout -8` removes *every* −8 °C experiment entirely: `DF_light_iso_8` and `RG_light_grad_{10,40,100}_8`.
-  - Both models use the same 12.6 M-parameter network (channels 32-64-128-256), so the comparison is fair.
-    - Diffusion: v-prediction, 30k steps.
-    - U-Net: BCE loss, noise level fixed at 0, 10k steps.
-- **Pretrained models: none used.** A search (Nov 2026) found no pretrained model for snow. The closest are
-  3D diffusion models for porous rock (PoreGen/DiffSci, weights unclear) and medical CT/MRI latent diffusion
-  (NVIDIA MAISI, MONAI BraTS), which were trained on very different data. So both models train from scratch.
-  Warm-starting from our own Stage 3 model is a possible later experiment.
-- **New helper: fast sampling.** `Diffusion.sample_fast` (DDIM, Song et al. 2021) visits 100 of the 1,000
-  noise levels, about 10× faster with the same trained model.
-
-**Findings so far** (data being built)
-- **Progress:**
-  - 10 of 20 experiments are downloaded (~2 at a time, each waits a few minutes for PANGAEA's tape storage).
-  - Pairs are built for 5: about 3,280 per experiment, 6–11 min each.
-  - Both training modes are smoke-tested OK.
-- **Settling differs a lot between experiments.** Total sinking over the experiment is measured per
-  experiment (`outputs/stage4/alignment/`):
-
-  | experiment | top of sample | bottom |
+  | Δt | same coordinates | tracked |
   |---|---|---|
-  | DF_light_iso_3 (0 K/m, −3 °C) | 144 voxels (1.2 mm) | 8 |
-  | DF_light_grad_10_3 | 170 | 12 |
-  | DF_light_grad_40_3 | 266 | 18 |
-  | DF_light_grad_100_3 | **4** | 6 |
-  | DF_light_iso_8 (0 K/m, −8 °C) | 65 | 3 |
-  - So every experiment gets its own settling correction.
-  - Colder snow settles less: −8 °C sinks about half as much as −3 °C.
-  - At 100 K/m there's almost no settling, yet that sample changes fastest of all (7–17% of voxels per 4 h).
-    The strong gradient seems to stiffen the structure quickly.
-  - These are observations from single runs, not established trends yet.
-- **`DF_light_grad_100_3` has only 41 scans**, and the Readme doesn't mention it.
-  - No step shows the doubled change a missing *middle* scan would cause. The biggest step (9→10) is also the
-    biggest in DF_light_grad_40_3, which has all 42.
-  - So most likely the *last* scan (164 h) is missing, and time stays t × 4 h. Treat this as likely, not confirmed.
+  | 4 h | 0.56 | **0.82** |
+  | 12 h | 0.19 | **0.59** |
+  | 24 h | 0.08 | **0.39** |
+  | 48 h | 0.04 | **0.20** |
+- **Total sinking:** the top sinks 170 voxels (1.4 mm, ~19% of the height). Settling speeds up over the
+  first ~40 h, then stays at about 4 voxels per 4 h at the top.
+- **Tried and rejected:** an extra per-cube local registration made the IoU *worse* (0.48 → 0.31 at 24 h).
+  Residual shifts after global tracking are only ~0.3 voxel per step, so the leftover IoU loss is real
+  structural change.
+
+### 8.3 Step 2: training samples (`02_make_patches.py`)
+- **For every start scan t = 0 … 35:** input = a random 64³ cube from scan t; target = the same snow
+  k = 6 scans (24 h) later, at the tracked height.
+- **Training covers all snow ages**, not just t = 0. That gives 36× more data and covers both fresh and aged snow.
+- **Split by position:** train x < 800 (400 cubes per t), val x ≥ 864 (80 per t). 14,400 train / 2,880 val
+  pairs in total.
+- **Stored bit-packed** (8 voxels per byte): 1.1 GB instead of 9 GB.
+- Each scan is read from disk once (a cache keeps scans t … t+k in RAM).
+
+### 8.4 Step 3: model and training (`snowlib/models.py: UNet3D`, `03_train.py`)
+- **Network:** a 3D U-Net with channels 16-32-64-128 and **1.5 M parameters**.
+  - Shapes for a 64³ input: 64³×16 → 32³×32 → 16³×64 → 8³×128 → back up to 64³ → 1 output channel (logits).
+  - Skip connections make "copy the input" easy, so capacity goes into the edits.
+- **Loss:** BCE between the logits and the real future (0/1 per voxel).
+- **Optimiser:** AdamW at lr 2e-3 with a one-cycle schedule, batch 16, bf16 autocast, 6,000 steps (~13 min on the H100).
+- **Augmentation:** random y and x flips and y↔x swaps, never z.
+- **Checkpoint:** the one with the lowest validation BCE (step 5,250).
+- **Training curves** (`training_curves.png`):
+  - The loss falls fast in the first 500 steps (learning "mostly copy"), then slowly.
+  - Train and val stay close, so there's no overfitting.
+  - Val IoU crosses the copy baseline at about 700 steps and levels off at 0.46–0.47.
+
+### 8.5 Step 4: evaluation (`04_evaluate.py`)
+**Three predictors:**
+- **copy:** nothing changes.
+- **smooth:** Gaussian blur and threshold. σ = 1 was tuned on training cubes.
+- **U-Net:** probability > 0.5.
+
+**Results** (mean over 2,880 validation cubes, predicting +24 h):
+
+| method | voxel acc | ice IoU | change recall | ice-frac error | SSA ratio |
+|---|---|---|---|---|---|
+| copy | 0.919 | 0.420 | 0.00 | 0.011 | 1.08 |
+| smooth (σ=1) | 0.920 | 0.420 | 0.02 | 0.011 | 1.06 |
+| 3D U-Net | **0.930** | **0.431** | **0.32** | 0.022 | **1.03** |
+
+**Interpretation:**
+- **Voxel accuracy is misleading.** About 90% of voxels are air that stays air, so copying already gets 92%.
+- **The U-Net learns real change.** It gets 32% of the changing voxels right, and its SSA is the closest to the truth.
+- **The U-Net's output is blurry** (`examples.png`).
+  - Where it's unsure where an edge will be, it predicts ~50% along the whole uncertain area.
+  - Thresholding then deletes uncertain ice, which doubles the ice-fraction error.
+  - This is the built-in limit of predicting one *average* future with a per-voxel loss, and the reason for diffusion.
+- **IoU in the training log vs this table:** the log pools all voxels (copy = 0.435), while this table averages per cube (0.420).
 
 ---
 
-## Stage 5: Research experiments
+## 9. Stage 3: Diffusion model (unconditional)
+
+**Goal:** implement a small diffusion model and learn forward diffusion, reverse diffusion, noise
+prediction, the training loss, and sampling new structures. Here the model learns *what snow looks like*.
+It generates brand-new 64³ snow cubes from pure noise, without being told what to generate.
+
+### 9.1 Scripts
 ```bash
-python stage5_research/01_calibrate_physics.py --holdout -8   # fit the physics baseline on training experiments only
-python stage5_research/02_evaluate.py          --holdout -8   # all predictors on held-out −8 °C + in-distribution
+python stage3_diffusion/01_forward_diffusion.py            # visualise noising + schedules (seconds)
+python stage3_diffusion/02_train_ddpm.py --pred v          # train denoiser, 20k steps (~60 min)
+python stage3_diffusion/03_sample.py --run outputs/stage3/ddpm_uncond_v --n 64   # generate + check (~5 min)
 ```
-**Design**
-- **Held-out condition:** all −8 °C runs.
-  - Training only has −3 °C and −17 °C, so this tests whether the model can **interpolate in temperature**.
-  - The held-out runs have gradients 0, 10, 40 and 100 K/m, all seen in training at other temperatures.
-- **Predictors compared:**
 
-  | predictor | what it is |
+### 9.2 The maths (all in `snowlib/diffusion.py`)
+- **Scaling:** air = −1, ice = +1. Generated values > 0 count as ice.
+- **Forward process** (fixed, nothing learned): `x_t = √ᾱ_t · x0 + √(1 − ᾱ_t) · ε`, with ε ~ N(0, 1),
+  t = 0 … 999. You can jump to any noise level t directly.
+- **Cosine schedule** (Nichol & Dhariwal 2021): ᾱ falls smoothly over all 1,000 steps, reaching 0.5 at t ≈ 500.
+  - The original linear schedule hits ≈ 0 by t ≈ 500, so half the steps would be pure noise.
+  - See `outputs/stage3/forward_process.png`. Its bottom row shows that thresholding the noisy cube loses the
+    structure by t ≈ 500, which is why a learned denoiser is needed.
+- **Training step:**
+  1. Take a real cube x0, a random t and random noise ε, and make x_t.
+  2. The network sees (x_t, t) and predicts a target: ε (ε-prediction) or v = √ᾱ·ε − √(1−ᾱ)·x0 (v-prediction).
+  3. Loss = MSE(target, prediction).
+- **Reverse step** (`sample`):
+  1. From the prediction, get the guess of the clean cube x̂0 and the noise ε̂.
+  2. Clamp x̂0 to [−1, 1].
+  3. x_{t−1} = posterior mean(x̂0, x_t) + σ_t · z (fresh noise, except at the last step).
+  4. Repeat 1,000 times starting from pure noise.
+- **Fast sampling** (`sample_fast`, DDIM): visit only e.g. 100 evenly spaced noise levels and jump between them.
+  About 10× faster with the same model. η = 1 keeps DDPM-like randomness.
+
+### 9.3 The denoiser (`snowlib/models.py: DenoiserUNet3D`)
+- **Network:** a U-Net with residual blocks, channels 32-64-128-128, **6.3 M parameters**.
+- **It is told the noise level t:**
+  - t is turned into a sinusoidal embedding (sines and cosines at many frequencies), passed through an MLP,
+    and added inside every residual block.
+  - Removing heavy noise is a different job from removing light noise.
+- **Conditioning slots for Stage 4:** `in_ch` (extra input channels) and `cond_dim` (a condition vector, added to the same embedding).
+- **Output layer starts at zero**, so the model starts by predicting "no noise".
+
+### 9.4 Training details (`02_train_ddpm.py`)
+- **Data:** 28,800 real cubes (both halves of the Stage 2 pairs), with y/x augmentation.
+- **Optimiser:** AdamW at lr 2e-4 with 500-step warm-up, batch 16, bf16, gradient clipping at 1.0,
+  20,000 steps, about 60 min.
+- **EMA** of the weights (decay 0.999) is used for validation and sampling.
+- **Validation:** the loss on 256 fixed val cubes at 5 fixed noise levels (t = 10, 100, 300, 600, 900),
+  with the same noise every time so the numbers are comparable.
+
+### 9.5 How generated snow is judged (`03_sample.py`)
+There is no "right answer" for a randomly generated cube, so we compare **distributions** over many cubes.
+- **Gallery:** generated vs real middle slices.
+- **Statistics:** histograms of ice fraction, surface per ice voxel (∝ SSA) and the number of ice pieces,
+  for 64 generated cubes vs 256 real validation cubes. The y-axis is density, so the different counts are comparable.
+- **Reverse process:** the model's current guess of the clean cube at t = 999 … 0, showing structure emerging.
+- **Memorisation check:** the highest IoU between each generated cube and 4,000 training cubes, compared with
+  the same number for real held-out cubes. A copy would score ~1.
+- **3D render** of one generated cube.
+
+### 9.6 Findings
+**Run 1, ε-prediction** (`outputs/stage3/ddpm_uncond_eps/`):
+
+| | real snow | generated | |
+|---|---|---|---|
+| surface per ice voxel | 0.342 ± 0.068 | 0.345 ± 0.031 | ✓ shapes realistic |
+| ice fraction | 0.108 ± 0.052 | **0.255** ± 0.074 | ✗ 2.4× too much ice |
+| separate pieces / cube | 5.6 ± 2.5 | **18.9** ± 4.2 | ✗ too many |
+| best IoU vs training cubes | 0.22 | 0.22 | ✓ no memorisation |
+
+**Diagnosis:**
+- At t = 999, ᾱ = 2.4 × 10⁻⁹. Recovering x̂0 from an ε guess divides by √ᾱ, which **amplifies errors ~20,000×**.
+- **With clamping,** x̂0 becomes ±1 at random at high noise, so samples drift toward 50% ice (0.255).
+- **Without clamping,** values explode to ±120 and cubes come out either all ice or all air (per-cube sd 0.35).
+- **A more stable reverse-step formula** (the posterior mean written in terms of x̂0, with no 1/√α) changed
+  nothing. So the error is in the *model's predictions* at high noise, not in the sampler.
+- This also explains why run 1's validation loss was highest at t = 10. ε-prediction is badly conditioned at
+  *both* ends of the schedule.
+
+**Fix: v-prediction** (Salimans & Ho 2022, also used in Stable Diffusion 2).
+- x̂0 = √ᾱ·x_t − √(1−ᾱ)·v and ε̂ = √(1−ᾱ)·x_t + √ᾱ·v, with no division by small numbers.
+- A round-trip test with perfect predictions at t = 990 gave x0 error 1e-7 (v) vs 1e-5 (ε).
+
+**Run 2, v-prediction** (`outputs/stage3/ddpm_uncond_v/`):
+- The validation loss is now highest at high noise (t900 ≈ 0.062), where the model must invent the overall
+  layout from almost nothing. That's the sensible place for the difficulty.
+- At the end of training (step 20,000, 60 min): t10 0.019, t100 0.002, t300 0.007, t600 0.018, t900 0.062.
+- **Samples: the fix works.** 64 generated cubes vs 256 real validation cubes (`statistics.png`, `gallery.png`):
+
+  | | real snow | run 1 (ε) | **run 2 (v)** |
+  |---|---|---|---|
+  | ice fraction | 0.108 ± 0.052 | 0.255 ± 0.074 ✗ | **0.091 ± 0.027** ✓ |
+  | surface per ice voxel | 0.342 ± 0.068 | 0.345 ± 0.031 | **0.333 ± 0.044** ✓ |
+  | separate pieces / cube | 5.6 ± 2.5 | 18.9 ± 4.2 ✗ | **6.6 ± 2.5** ✓ |
+  | best IoU vs training cubes | 0.22 (real held-out) | 0.22 | **0.21** ✓ no memorisation |
+  - **The averages now match real snow,** and the histograms overlap; run 1's were shifted far right.
+  - **It makes new snow:** the closest training cube to a generated one is no more similar than for real
+    unseen snow.
+  - **Remaining gap: too little variety.** Generated cubes have slightly less ice on average (0.091 vs 0.108)
+    and less spread (sd 0.027 vs 0.052).
+    - The model rarely produces the very dense or very empty cubes, or the very high-surface ones, that real
+      snow sometimes has.
+    - This "mode-seeking" behaviour is common in small diffusion models.
+    - Possible fixes: longer training, a larger model, or more varied data. Stage 4 will train on 16 experiments.
+
+**Lesson:** the textbook choice (ε) implicitly assumes data roughly centred on 0. Our data is ~90% air
+(mostly −1), and the cosine schedule's final steps are extreme. The parameterisation is a real design choice.
+
+---
+
+## 10. Stage 4: Environmental conditioning
+
+**Goal:** give the model the initial snow structure, the temperature, the temperature gradient and the
+prediction time, and train it to generate the future structure.
+
+### 10.1 Scripts
+```bash
+python stage4_conditional/01_make_pairs.py                             # all experiments; waits for downloads
+python stage4_conditional/02_train.py --kind diffusion --holdout -8   # conditional diffusion (~2.5 h)
+python stage4_conditional/02_train.py --kind unet      --holdout -8   # conditional U-Net baseline (~30 min)
+python stage4_conditional/03_demo.py  --holdout -8                    # does it respond to the conditions?
+```
+
+### 10.2 How conditioning works
+```
+inputs:  noisy future cube x_t  ┐
+         snow now (±1)          ┘→ 2 input channels
+         noise level t          ┐
+         [temperature, gradient, Δt]  ┘→ embeddings added inside every residual block
+output:  v  → after sampling: the snow Δt later
+```
+- **The condition vector** (`Experiment.cond_vector`), with each value scaled to about 0–1 so none dominates:
+  - temperature: −T / 20, so −3 °C → 0.15 and −17 °C → 0.85
+  - gradient: G / 100
+  - prediction time: Δt / 96 h
+- **Snow type and density are not given as numbers.** The model sees them directly in the initial structure.
+- **Many futures:** different starting noise gives different, equally plausible futures. How much they vary
+  shows the model's uncertainty.
+
+### 10.3 Training pairs (`01_make_pairs.py`)
+1. **Wait** until the experiment's download has finished.
+2. **Load all scans into RAM** (64 GB, about 30–90 s with 8 threads).
+3. **Check for empty or broken scans** (ice fraction < 20% of the median). They're excluded from pairs, and
+   settling steps that touch them use their neighbours' average.
+4. **Measure the settling** for this experiment, saved to `outputs/stage4/alignment/<exp>.npz`.
+5. **Cut pairs** for horizons **Δt ∈ {4, 12, 24, 48, 96} h** (k = 1, 3, 6, 12, 24 scans) and every valid start
+   scan t: 16 cubes from the train side and 4 from the val side, with the conditions attached.
+   - That's about 3,280 pairs per experiment, saved to `outputs/stage4/pairs/<exp>.npz`.
+   - Random seeds come from the experiment name (crc32), so runs are reproducible.
+
+### 10.4 Training (`02_train.py`)
+- **`--holdout -8`** removes all 4 experiments at −8 °C completely; they're only used in Stage 5. That leaves
+  16 training experiments, about 42,000 training pairs.
+- **Validation:** the val side of the 16 training experiments (same conditions, unseen snow).
+- **Both models have the same network:** channels 32-64-128-256, **12.6 M parameters**, both trained from scratch.
+
+  | | diffusion | U-Net baseline |
+  |---|---|---|
+  | input | [noisy future, snow now] | [snow now] |
+  | output / loss | v, MSE | ice logits, BCE |
+  | noise level | random t | always 0 |
+  | steps / lr | 30,000 / 2e-4 | 10,000 / 1e-3 |
+  | weights used for testing | EMA | EMA |
+- **No pretrained model:** a search (Nov 2026) found nothing suitable.
+  - The closest is a 3D diffusion model for porous *rock* (PoreGen/DiffSci), with weights unclear.
+  - The others are medical CT/MRI latent diffusion models (NVIDIA MAISI, MONAI BraTS) trained on very different
+    data.
+  - Warm-starting from our own Stage 3 model is a possible extra experiment.
+
+### 10.5 Demo (`03_demo.py`)
+The same 24 starting cubes are predicted under different requested conditions (−3 vs −17 °C, 0 vs 100 K/m,
+Δt 4–96 h).
+- **Expected behaviour:** the surface should fall with Δt, and fall faster when warmer.
+- Also shows 4 different sampled futures of the same input.
+
+### 10.6 Findings so far
+- **Settling per experiment** (total over the experiment, in voxels):
+
+  | experiment | top | bottom |
+  |---|---|---|
+  | DF_light_iso_3 (0 K/m, −3 °C) | 144 | 8 |
+  | DF_light_grad_10_3 | 169 | 12 |
+  | DF_light_grad_40_3 | 266 | 17 |
+  | DF_light_grad_100_3 | **4** | 6 |
+  | DF_light_iso_8 (−8 °C) | 64 | 3 |
+  | DH_light_iso_3 (depth hoar) | **0** | 0 |
+  | FC_light_iso_3 (faceted) | **0** | 0 |
+- **Fresh (DF) snow settles a lot; aged snow (DH, FC) doesn't settle at all.** That fits physics: older snow
+  has a strong, well-bonded skeleton.
+- **Colder snow settles less:** −8 °C sinks about half as much as −3 °C.
+- **DF at 100 K/m barely settles but changes fastest** (7–17% of voxels per 4 h). The strong gradient seems to
+  stiffen the structure quickly. *These are single-run observations.*
+- **No empty scans so far.** RG_light_iso_3 and RG_light_grad_40_8, which have the documented gaps, aren't processed yet.
+
+---
+
+## 11. Stage 5: Research experiments
+
+**Goal:** hold out an entire environmental condition, predict its future structures, compare the predictions
+with the real scans, and compare diffusion against the baseline and a physics model.
+
+### 11.1 Scripts
+```bash
+python stage5_research/01_calibrate_physics.py --holdout -8   # physics baseline, training experiments only
+python stage5_research/02_evaluate.py          --holdout -8   # all predictors (~30 min)
+```
+
+### 11.2 Design
+- **Held out: all −8 °C experiments** (DF_light_iso_8 and RG_light_grad_{10,40,100}_8).
+  - Training has −3 °C and −17 °C only, so this tests **interpolation in temperature**.
+  - Every held-out gradient (0, 10, 40, 100 K/m) does appear in training, at other temperatures.
+- **Predictors:**
+
+  | predictor | description |
   |---|---|
-  | copy | nothing changes |
-  | physics | curvature-driven coarsening (see below) |
-  | unet | conditional U-Net, one deterministic answer thresholded at 0.5 |
-  | diffusion | conditional DDPM: 1 sample for the scores, an ensemble of 4 to show uncertainty |
-- **The physics baseline** (`snowlib/physics.py`):
-  - Curved ice surfaces sublimate and flat ones grow, so the ice smooths out at constant mass.
-  - The model blurs the ice and re-thresholds it at the *same* ice fraction, with blur σ² = 2·D·Δt.
-  - The rate follows an Arrhenius law, ln D = a − b/T + c·grad, fitted on the training experiments only.
-  - **Limits:** it ignores the gradient's real physics (vapour flux along z, faceting, depth hoar) and the
-    settling. It's a physics-*inspired* baseline, not a full snow simulator. A real simulation, which would
-    solve vapour diffusion in the pores, is out of scope here.
-  - A smoke test on 1 experiment showed the σ needed to match the real surface loss grows from about 0.9 (4 h)
-    to about 4.9 (96 h), roughly diffusive as the model assumes.
-- **Scores:**
-  - Ice IoU, change recall, ice-fraction error and SSA ratio per cube, vs Δt.
-  - The **SSA trajectory**: predict from the first scan only and compare the predicted SSA decay curve with
-    the real one over 4–96 h.
-  - In-distribution scores alongside, to measure the generalisation gap.
+  | copy | the future = the present |
+  | physics | curvature-driven coarsening (below) |
+  | U-Net | conditional U-Net, one deterministic answer (> 0.5) |
+  | diffusion | conditional DDPM, 1 sample for the scores; 4 samples per held-out cube to see the uncertainty |
+- **Test sets:**
+  - **held-out:** −8 °C cubes from every start time, plus all cubes starting at t = 0.
+  - **in-distribution:** the val side of the training experiments. Comparing the two measures the generalisation gap.
+- **Metrics per cube, vs Δt:** ice IoU, change recall, ice-fraction error, SSA ratio.
+- **SSA trajectory:** from the first scan only, predict 4–96 h ahead and compare the predicted surface decay
+  curve with the real one. This is the physically most meaningful test.
 
-**Findings:** *to come after training.*
+### 11.3 The physics baseline (`snowlib/physics.py`)
+- **Idea:** in isothermal metamorphism, interfaces move to reduce curvature while the ice volume is conserved.
+  The simplest numerical version is:
+  1. Blur the ice indicator with a Gaussian of width σ.
+  2. Threshold at the quantile that keeps the ice fraction unchanged.
+  3. Diffusion-like smoothing for a time Δt gives σ² = 2·D·Δt.
+- **Rate:** an Arrhenius law, `ln D = a − b/T + c·grad`, because vapour pressure, and so the exchange rate,
+  grows roughly exponentially with temperature.
+- **Calibration** (`01_calibrate_physics.py`, training experiments only):
+  1. For each experiment and Δt, find the σ whose prediction matches the real future's surface per ice voxel
+     (24 cubes, interpolated over a σ grid).
+  2. Fit D per experiment, then fit (a, b, c) across experiments.
+- **Smoke test** on 1 experiment: the σ needed grows from 0.9 (4 h) to 4.9 (96 h), so roughly diffusive as assumed.
+- **Limits (stated honestly):**
+  - It ignores the real effect of the gradient: vapour flux along z, faceting, depth hoar and upward ice transport.
+  - It ignores the settling.
+  - So it is a physics-*inspired* baseline. A true simulation, solving vapour diffusion and heat transport in
+    the pore space, is beyond this project.
+
+### 11.4 Findings
+*To come after the Stage 4 models are trained.*
+
+---
+
+## 12. Problems met and decisions taken
+
+| problem | what happened | decision / fix |
+|---|---|---|
+| PANGAEA "download all" | the zip-of-everything request returned HTTP 400 (too large) | download files individually |
+| tape storage | first requests return 503 "loading from tape" | retry every 30 s; staging takes 1–5 min |
+| too many parallel requests | 6 at once were refused | 2 at a time |
+| settling | the same coordinates ≠ the same snow over time | measure the z-shift per height and track it (Stage 2+) |
+| z orientation unknown | the files have no metadata | settling ≈ 0 at z = 0 and largest at z = 899, so z = 0 is the bottom |
+| local per-cube registration | made the IoU worse | global tracking only |
+| patch-builder cache | the first version evicted scans still needed, loading each scan twice | cache keyed by time, evicting scans < t |
+| U-Net blur | a per-voxel loss gives the average future, which is blurry | the motivation for diffusion |
+| ε-prediction failure | 2.4× too much ice; unstable without clamping | v-prediction (`--pred v`) |
+| 41-scan experiment | DF_light_grad_100_3 is one scan short, undocumented | checked for a mid-sequence gap; most likely the last scan is missing |
+| pretrained models | none exist for snow | train from scratch |
+| GitHub size limit | 100 MB per file | push code + small outputs; pairs/samples/checkpoints stay local |
+
+---
+
+## 13. Run times and resources
+(1× H100 80 GB, 221 GB RAM)
+
+| task | time |
+|---|---|
+| download + unzip one experiment | 3–15 min (plus 1–5 min of tape staging) |
+| Stage 1 metrics, one experiment | ~10 min |
+| Stage 2: alignment / patches / training (6k steps) / evaluation | 3 / 6 / 13 / 3 min |
+| Stage 3: training (20k steps, 6.3 M params) / sampling 64 cubes × 1,000 steps | ~60 min / ~5 min |
+| Stage 4: pairs per experiment / diffusion (30k steps, 12.6 M) / U-Net (10k) | 6–11 min / ~2.5 h / ~30 min |
+| RAM: one full experiment in memory | 64 GB |
+| disk: all 20 experiments unzipped | ~140 GB |
+
+---
+
+## 14. Open questions and next steps
+- **Stage 3:** v-prediction fixed the ice fraction and piece count. Open: the generated variety is narrower than real snow (§9.6).
+- **Stage 4:**
+  - Finish the downloads and pairs, then train both models.
+  - Check with the demo that the model responds sensibly to temperature and Δt.
+- **Stage 5:** run the held-out evaluation.
+  - Key questions: does diffusion beat the U-Net and physics on SSA trajectories and change recall at −8 °C?
+  - Does it keep sharp, realistic structure where the U-Net blurs?
+- **Possible extensions:**
+  - Warm-start Stage 4 from Stage 3.
+  - Classifier-free guidance, to strengthen the conditioning.
+  - Larger cubes (128³) for more context.
+  - Other held-out splits (a gradient, or a snow type).
+  - Autoregressive rollouts (4 h steps chained) vs direct Δt prediction.
+  - A real vapour-diffusion simulation as the physics reference.
+- **Settling:** check across all 20 experiments whether gradient, temperature and snow type explain how much
+  each sample settles.
+
+---
+
+## 15. References
+- Dick O., Calonne N., Hagenmuller P., Laurent B. (2026). Time series and videos of 3D snow images: 20 scenarios of
+  dry snow metamorphism monitored by X-ray tomography. PANGAEA. https://doi.org/10.1594/PANGAEA.992556
+- Dick O., Calonne N., Laurent B., Hagenmuller P. (2026). Monitoring dry snow metamorphism using 4D tomography across
+  20 experimental conditions. ESSD. https://doi.org/10.5194/essd-2026-36
+- Ho J., Jain A., Abbeel P. (2020). Denoising Diffusion Probabilistic Models. NeurIPS.
+- Nichol A., Dhariwal P. (2021). Improved Denoising Diffusion Probabilistic Models (cosine schedule). ICML.
+- Song J., Meng C., Ermon S. (2021). Denoising Diffusion Implicit Models (DDIM). ICLR.
+- Salimans T., Ho J. (2022). Progressive Distillation for Fast Sampling of Diffusion Models (v-prediction). ICLR.
+- Ronneberger O., Fischer P., Brox T. (2015). U-Net. MICCAI; Çiçek et al. (2016). 3D U-Net. MICCAI.
+- Lorensen W., Cline H. (1987). Marching Cubes. SIGGRAPH.
+- Naiff D. et al. (2025/26). Controlled Latent Diffusion Models for 3D Porous Media Reconstruction (PoreGen),
+  https://arxiv.org/abs/2503.24083

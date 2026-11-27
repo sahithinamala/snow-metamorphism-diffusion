@@ -16,3 +16,8 @@ step  13000  train 0.0385  val(EMA) by t: t10=0.0324 t100=0.0034 t300=0.0082 t60
 step  14000  train 0.0336  val(EMA) by t: t10=0.0268 t100=0.0023 t300=0.0076 t600=0.0186 t900=0.0629  41.8 min
 step  15000  train 0.0327  val(EMA) by t: t10=0.0221 t100=0.0019 t300=0.0073 t600=0.0184 t900=0.0625  44.7 min
 step  16000  train 0.0337  val(EMA) by t: t10=0.0210 t100=0.0018 t300=0.0071 t600=0.0183 t900=0.0623  47.6 min
+step  17000  train 0.0325  val(EMA) by t: t10=0.0200 t100=0.0017 t300=0.0069 t600=0.0181 t900=0.0620  50.6 min
+step  18000  train 0.0365  val(EMA) by t: t10=0.0311 t100=0.0046 t300=0.0080 t600=0.0184 t900=0.0623  53.7 min
+step  19000  train 0.0324  val(EMA) by t: t10=0.0241 t100=0.0021 t300=0.0070 t600=0.0181 t900=0.0620  56.9 min
+step  20000  train 0.0312  val(EMA) by t: t10=0.0189 t100=0.0016 t300=0.0065 t600=0.0179 t900=0.0616  59.8 min
+done; saved to /lambda/nfs/us-west-3-fs/sahithi/_exp/code/outputs/stage3/ddpm_uncond_v

@@ -32,3 +32,15 @@
 === DH_light_iso_3: depth hoar, light snow, gradient 0 K/m, mean temperature -3 °C
     shape (42, 900, 1300, 1300), attrs {}
     loaded 64 GB in 41s
+    settling: top sinks 0 voxels, bottom 0
+    3280 pairs (2624 train / 656 val) -> DH_light_iso_3.npz  [6.2 min]
+
+=== FC_light_iso_3: faceted crystals, light snow, gradient 0 K/m, mean temperature -3 °C
+    shape (42, 900, 1300, 1300), attrs {}
+    loaded 64 GB in 67s
+    settling: top sinks 0 voxels, bottom 0
+    3280 pairs (2624 train / 656 val) -> FC_light_iso_3.npz  [6.8 min]
+[wait] RG_dense_grad_10_3 not downloaded yet (22:41:11)
+[wait] RG_dense_grad_10_3 not downloaded yet (22:43:11)
+[wait] RG_dense_grad_10_3 not downloaded yet (22:45:11)
+[wait] RG_dense_grad_10_3 not downloaded yet (22:47:11)
