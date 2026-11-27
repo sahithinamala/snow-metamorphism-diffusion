@@ -101,8 +101,10 @@ def process(name):
                     metas.append((t, k, z0, y0, x0, zt)); splits.append(split)
                     got += 1
     (OUT / "pairs").mkdir(parents=True, exist_ok=True)
-    np.savez(out_pairs, name=name, n=N, x=np.stack(xs), y=np.stack(ys), cond=np.stack(conds),
+    tmp = out_pairs.with_suffix(".tmp.npz")          # write then rename: a crash never leaves a half file
+    np.savez(tmp, name=name, n=N, x=np.stack(xs), y=np.stack(ys), cond=np.stack(conds),
              meta=np.array(metas, dtype=np.int32), split=np.array(splits))
+    tmp.rename(out_pairs)
     print(f"    {len(xs)} pairs ({splits.count('train')} train / {splits.count('val')} val) "
           f"-> {out_pairs.name}  [{(time.time() - t0) / 60:.1f} min]", flush=True)
     del vol

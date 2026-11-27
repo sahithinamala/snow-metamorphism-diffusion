@@ -16,7 +16,7 @@ the real curve -- the physically most meaningful test.
 
 Outputs: outputs/stage5/{per_cube.csv, summary.csv, metrics_vs_dt.png, ssa_trajectories.png, examples_*.png}
 
-    python stage5_research/02_evaluate.py --holdout -8        (~30 min)
+    python stage5_research/02_evaluate.py --holdout -8        (~1.5 h with the full 1000-step sampler)
 """
 import argparse
 import json
@@ -45,7 +45,8 @@ p.add_argument("--holdout", type=int, default=-8)
 p.add_argument("--per_k_heldout", type=int, default=16, help="random cubes per (experiment, Δt), besides the t=0 cubes")
 p.add_argument("--per_k_indist", type=int, default=6)
 p.add_argument("--n_ens", type=int, default=4, help="diffusion samples per held-out cube")
-p.add_argument("--ddim_steps", type=int, default=100)
+p.add_argument("--ddim_steps", type=int, default=0,
+               help="0 = full 1000-step DDPM (default; DDIM with few steps under-generates ice, see README)")
 p.add_argument("--batch", type=int, default=32)
 args = p.parse_args()
 out = ROOT / "outputs/stage5"; out.mkdir(parents=True, exist_ok=True)
@@ -101,7 +102,8 @@ for set_name, (ds, with_t0, per_k, n_ens) in sets.items():
             prob = torch.sigmoid(unet(xg, torch.zeros(len(bi), dtype=torch.long, device="cuda"), cg).float())
         xs = to_signed(xg).repeat(n_ens, 1, 1, 1, 1)
         den = lambda xt, t: dmodel(torch.cat([xt, xs], 1), t, cg.repeat(n_ens, 1))
-        samp = (diff.sample_fast(den, xs.shape, steps=args.ddim_steps) > 0).view(n_ens, len(bi), *x.shape[1:])
+        gen_ = diff.sample_fast(den, xs.shape, steps=args.ddim_steps) if args.ddim_steps else diff.sample(den, xs.shape)[0]
+        samp = (gen_ > 0).view(n_ens, len(bi), *x.shape[1:])
         prob, samp = prob.cpu().numpy()[:, 0], samp.cpu().numpy()[:, :, 0]
         for j, i in enumerate(bi):
             t, k = int(ds.meta[i, 0]), int(ds.meta[i, 1])

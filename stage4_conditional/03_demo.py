@@ -33,7 +33,7 @@ p = argparse.ArgumentParser()
 p.add_argument("--holdout", type=int, default=-8)
 p.add_argument("--source", default="DF_light_iso_3", help="experiment whose first-scan cubes are used")
 p.add_argument("--n", type=int, default=24)
-p.add_argument("--ddim_steps", type=int, default=100)
+p.add_argument("--ddim_steps", type=int, default=0, help="0 = full 1000-step DDPM")
 args = p.parse_args()
 out = ROOT / "outputs/stage4"
 
@@ -54,7 +54,8 @@ def generate(temp_C, grad, dt_h, seed=0):
     c = torch.from_numpy(Experiment("x", "DF", "light", grad, temp_C).cond_vector(dt_h)).cuda().repeat(len(x), 1)
     torch.manual_seed(seed)
     den = lambda xt, t: model(torch.cat([xt, xs], 1), t, c)
-    return (diff.sample_fast(den, xs.shape, steps=args.ddim_steps) > 0)[:, 0].cpu().numpy()
+    x_ = diff.sample_fast(den, xs.shape, steps=args.ddim_steps) if args.ddim_steps else diff.sample(den, xs.shape)[0]
+    return (x_ > 0)[:, 0].cpu().numpy()
 
 
 DTS = [4, 12, 24, 48, 96]

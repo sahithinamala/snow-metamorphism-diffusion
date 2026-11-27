@@ -453,7 +453,42 @@ There is no "right answer" for a randomly generated cube, so we compare **distri
   the same number for real held-out cubes. A copy would score ~1.
 - **3D render** of one generated cube.
 
-### 9.6 Findings
+### 9.6 Rigorous validation (`04_validate.py`)
+```bash
+python stage3_diffusion/04_validate.py --run outputs/stage3/ddpm_uncond_v --n 512   # ~1 h (full 1000-step sampler)
+```
+The 3 histograms of 64 cubes in §9.5 are a first look. This script tests realism properly, on **512 generated vs
+512 real** cubes. Results go to `<run>/validation/`.
+1. **Scalar descriptors + Kolmogorov–Smirnov tests:** ice fraction, surface per ice voxel, ice pieces, and the
+   Euler number (connectivity). KS p > 0.05 means no detectable difference.
+2. **Two-point correlation S₂(r)** along z, y and x: the chance that two voxels r apart are both ice. It encodes
+   grain size and spacing (`s2.png`).
+3. **Chord-length distributions** along z, y and x, for ice (grain thickness) and air (pore size). Runs cut by
+   the cube border are excluded (`chords.png`).
+4. **Real-vs-fake classifier:** a small 3D CNN trained to tell them apart, scored on 256 unseen cubes.
+   Accuracy ≈ 0.5 means indistinguishable to it; ≈ 1 means it found a systematic difference.
+5. **Memorisation:**
+   - the best IoU with *all* 28,800 training cubes
+   - the best IoU with 1,000 training cubes under *any 3D shift* (FFT cross-correlation)
+   - both compared with the same numbers for real unseen cubes
+
+*Results: running in the tmux pipeline (§13a).*
+
+**Sampler finding (DDIM is biased here).**
+- With the same v-model, fewer sampling steps give systematically **less ice**:
+
+  | sampler | ice fraction |
+  |---|---|
+  | DDIM 20 steps | 0.003 |
+  | DDIM 100 steps | 0.051 |
+  | DDIM 250 steps | 0.078 |
+  | full 1,000-step DDPM | 0.091 |
+  | real snow | 0.108 |
+- Spacing the steps more densely at high noise helps, but only partly (0.066 at about 100 steps).
+- The cause: the layout is decided in the first, noisiest steps, and big evenly spaced jumps rush through them.
+- **So all reported results use the full 1,000-step sampler.** `sample_fast` remains for quick looks only.
+
+### 9.7 Findings
 **Run 1, ε-prediction** (`outputs/stage3/ddpm_uncond_eps/`):
 
 | | real snow | generated | |
@@ -661,6 +696,23 @@ python stage5_research/02_evaluate.py          --holdout -8   # all predictors (
 | GitHub size limit | 100 MB per file | push code + small outputs; pairs/samples/checkpoints stay local |
 
 ---
+
+## 13a. Unattended pipeline (tmux)
+```bash
+tmux new -s snow 'bash run_pipeline.sh'    # already running as session "snow"; attach: tmux attach -t snow (detach: Ctrl-b d)
+tail -f outputs/pipeline/pipeline.log      # one line per step start/end; each step's output in outputs/pipeline/<step>.log
+```
+`run_pipeline.sh` runs these steps in order. Every step skips work that's already finished, so it's safe to re-run.
+1. **Stage 3 validation** (§9.6).
+2. **Data:**
+   - Waits for any download or pair job already running.
+   - Then re-runs the download for all 20 experiments: finished ones are skipped, a complete zip is re-extracted,
+     and a partial download resumes.
+   - Then builds the pairs. They're written to a temporary file and renamed, so a crash never leaves half a file.
+3. **In parallel:** Stage 4 diffusion training, Stage 4 U-Net training (both on the one GPU) and the physics
+   calibration (CPU).
+4. **Then:** the Stage 4 demo, followed by the Stage 5 evaluation.
+5. **When finished,** it writes `outputs/pipeline/DONE`.
 
 ## 13. Run times and resources
 (1× H100 80 GB, 221 GB RAM)

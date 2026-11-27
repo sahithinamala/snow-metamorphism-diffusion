@@ -108,7 +108,10 @@ class Diffusion:
         """Same trained model, but visit only `steps` evenly spaced noise levels instead of all T.
         At each visited level: guess the clean cube x0 and the noise eps, then jump straight to the next level:
             x_prev = sqrt(ab_prev)*x0 + sqrt(1 - ab_prev - s²)*eps + s*z
-        eta = 1: adds fresh noise like DDPM (diverse samples); eta = 0: deterministic given the start noise."""
+        eta = 1: adds fresh noise like DDPM (diverse samples); eta = 0: deterministic given the start noise.
+        CAUTION (measured on the Stage 3 v-model): fewer steps -> systematically LESS ice (20 steps: 0.003,
+        100: 0.051, 250: 0.078, vs 0.091 for the full DDPM; real snow 0.108). The layout is decided in the
+        first, noisiest steps and big evenly spaced jumps rush through them. Use the full sampler for results."""
         x = torch.randn(shape, device=self.betas.device)
         ts = torch.linspace(self.T - 1, 0, steps, device=x.device).round().long()
         for i, t in enumerate(ts):

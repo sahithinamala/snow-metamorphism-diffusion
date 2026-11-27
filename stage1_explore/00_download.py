@@ -28,11 +28,19 @@ def http_status(url: str) -> str:
 def download(name: str, max_wait_min: int = 60) -> None:
     fname = "Videos.zip" if name == "Videos" else f"{name}_seg.zarr.zip"
     out_dir = DATA_DIR / ("Videos" if name == "Videos" else f"{name}_seg")
-    if out_dir.exists() and any(out_dir.iterdir()):
-        print(f"[skip] {out_dir} already exists")
-        return
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     zpath, url = DATA_DIR / fname, BASE + fname
+    # finished = unzipped folder exists AND the zip is gone (the zip is only deleted after a full extraction)
+    if out_dir.exists() and any(out_dir.iterdir()) and not zpath.exists():
+        print(f"[skip] {out_dir} already exists")
+        return
+    if zpath.exists() and zipfile.is_zipfile(zpath):           # complete zip from an interrupted run: just unzip
+        print(f"complete zip found, re-extracting {fname}")
+        with zipfile.ZipFile(zpath) as z:
+            z.extractall(out_dir)
+        zpath.unlink()
+        print(f"done: {out_dir}")
+        return
 
     deadline = time.time() + max_wait_min * 60
     while (code := http_status(url)) not in ("200", "206"):
