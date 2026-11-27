@@ -1,0 +1,10 @@
+# environment
+.venv/
+__pycache__/
+*.pyc
+# large generated files: data cubes, checkpoints, logs, figures (regenerate with the stage scripts)
+outputs/
+*.log
+*.pt
+*.npz
+*.npy
