@@ -290,7 +290,8 @@ Scripts add the project root to `sys.path` themselves, so run them from the proj
 | Stage 3 rigorous validation | **done** (§9.6): local structure matches, ice amount 23% low and too little variety |
 | Stage 4 pairs | **20 / 20** (41,680 train / 10,420 val pairs from 16 training experiments) |
 | Stage 4 training + demo | **done** (§10.6) |
-| Stage 5 evaluation | **running** (tmux window `stage5`); the first attempt crashed (batch too large, fixed); expected ~08:00 |
+| Stage 5 evaluation (v1 models) | **running** (tmux window `stage5`), ~08:00; becomes the 'before' reference |
+| Stage 4 improvement loop | **queued** (tmux window `improve`, §10.7): starts after that, then re-runs Stage 5 |
 
 ---
 
@@ -765,6 +766,54 @@ model ran at about 3.2 min per 1,000 steps.
 - At long horizons the model is very uncertain, and it sometimes leans on "what snow generally looks like" more
   than on *this* snow. That's partly honest uncertainty (the real 48 h tracked IoU is only 0.20), but it
   suggests the input is under-used at long Δt. Stage 5 measures this against the real futures.
+
+### 10.7 Improving Stage 4: an automated loop (`run_improve.sh`, tmux window `improve`)
+**Weaknesses found in §10.6:**
+1. The input is under-used at long horizons: some 96 h samples are unrelated to the input, or empty.
+2. Unseen combinations of conditions are handled wrongly (cold + strong gradient).
+3. Ice is under-generated (inherited from Stage 3).
+4. It's under-trained: the validation loss was still falling.
+
+**Changes tested** (`snowlib/conditional.py`, `snowlib/models.py`, `02_train.py` flags):
+
+| change | flag | targets weakness | idea |
+|---|---|---|---|
+| FiLM / adaptive GroupNorm | `--film` | 1, 2 | conditions *scale and shift* the normalised features in every block (multiplicative), instead of being added |
+| physics-informed condition features | `--cond_v 2` | 2 | adds the Arrhenius rate factor exp(−6849(1/T − 1/270 K)), log Δt, and a "condition present" flag |
+| classifier-free guidance | `--cfg_drop 0.15`, sample with `guidance` w | 1 | the snow-now channel and conditions are hidden in 15% of training samples; sampling uses v = v_uncond + w·(v_cond − v_uncond), and w > 1 pulls samples towards *this* snow under *these* conditions |
+| long-horizon oversampling | `--oversample_long` | 1 | horizon k sampled with weight ∝ √k |
+| wider network, longer training | `--ch 48,96,192,256 --steps 50000` | 4 | round 2 only |
+
+**How "better" is decided** (`05_score.py` + `06_select.py`). Only the validation side of the 16 *training*
+experiments is used; the −8 °C test set is never looked at.
+
+**A. Accuracy:** 96 cubes (16 experiments × Δt 4 / 24 / 96 h × 2), full 1,000-step sampler.
+- `iou_gain` = IoU(sample, truth) − IoU(copy, truth)
+- `ssa_err` = |surface ratio − 1|
+- `ice_frac_err`
+- **composite** = iou_gain − ssa_err − ice_frac_err
+
+**B. Physics consistency:** the demo test on DF and RG first-scan cubes at 0 and 100 K/m. −17 °C must keep more
+surface than −3 °C, which gives 4 checks; v1 fails DF at 100 K/m.
+
+**A candidate counts as better than v1 (C0) only if all three hold:**
+- its composite is at least 0.005 higher
+- at least as many consistency checks pass
+- its 96 h iou_gain is no worse
+
+**Loop:**
+
+| step | what | result |
+|---|---|---|
+| 0 | wait for the v1 Stage 5 run, archive it to `outputs/stage5/v1_models/` | |
+| 1 | train in parallel: **C1** (FiLM + v2 features + CFG, 30k steps), **C3** (C1 + long-horizon oversampling), **U-Net v2** (FiLM + v2 features); score C0 | |
+| 2 | score C1 and C3 at guidance w = 1 and 2, then select | **stop if better** |
+| 3 | otherwise **C2** = the better round-1 recipe + wider network + 50k steps, then score and select | |
+| 4 | Stage 5 with the selected diffusion model, guidance and U-Net (`best.json`), using 2 samples per held-out cube | |
+
+The U-Net is selected by its own validation BCE.
+
+*Results: in progress.*
 
 ---
 

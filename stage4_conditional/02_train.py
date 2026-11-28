@@ -32,7 +32,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from snowlib.dataset import Experiment
 from snowlib.diffusion import Diffusion, to_signed
-from snowlib.models import DenoiserUNet3D, n_params
+from snowlib.conditional import build_model, cond_features
+from snowlib.models import n_params
 from snowlib.torch_data import CondPairs
 
 p = argparse.ArgumentParser()
@@ -43,6 +44,13 @@ p.add_argument("--batch", type=int, default=16)
 p.add_argument("--lr", type=float, default=None, help="default: 2e-4 diffusion, 1e-3 unet")
 p.add_argument("--eval_every", type=int, default=1000)
 p.add_argument("--ch", default="32,64,128,256")
+# --- Stage 4 v2 improvements (defaults = the original v1 model) ---
+p.add_argument("--film", action="store_true", help="FiLM / adaptive-GroupNorm conditioning instead of additive")
+p.add_argument("--cond_v", type=int, default=1, choices=[1, 2], help="condition features (snowlib/conditional.py)")
+p.add_argument("--cfg_drop", type=float, default=0.0, help="classifier-free guidance: share of samples whose "
+               "snow-now channel and conditions are hidden during training (diffusion only)")
+p.add_argument("--oversample_long", action="store_true", help="sample long horizons more often (weight ∝ √k)")
+p.add_argument("--run_name", default=None, help="output folder under outputs/stage4/ (default <kind>_holdout<T>)")
 args = p.parse_args()
 args.steps = args.steps or (30000 if args.kind == "diffusion" else 10000)
 args.lr = args.lr or (2e-4 if args.kind == "diffusion" else 1e-3)
@@ -54,31 +62,39 @@ train_shards = [s for s in shards if Experiment.from_name(s.stem).mean_temp_C !=
 held = [s.stem for s in shards if s not in train_shards]
 print(f"training experiments ({len(train_shards)}): {[s.stem for s in train_shards]}")
 print(f"held out ({len(held)}): {held}")
-run = ROOT / f"outputs/stage4/{args.kind}_holdout{args.holdout}"
+run = ROOT / "outputs/stage4" / (args.run_name or f"{args.kind}_holdout{args.holdout}")
 run.mkdir(parents=True, exist_ok=True)
 json.dump({**vars(args), "train_experiments": [s.stem for s in train_shards], "held_out": held},
           open(run / "args.json", "w"), indent=1)
 
 train_ds, val_ds = CondPairs(train_shards, "train", augment=True), CondPairs(train_shards, "val")
-dl = DataLoader(train_ds, args.batch, shuffle=True, num_workers=8, drop_last=True, persistent_workers=True)
+if args.oversample_long:   # weak spot of v1 = long horizons -> show them more often (k = 1..24 scans -> weight 1..4.9)
+    w = torch.from_numpy(np.sqrt(train_ds.meta[:, 1].astype(np.float64)))
+    sampler = torch.utils.data.WeightedRandomSampler(w, num_samples=len(train_ds), replacement=True)
+    dl = DataLoader(train_ds, args.batch, sampler=sampler, num_workers=8, drop_last=True, persistent_workers=True)
+else:
+    dl = DataLoader(train_ds, args.batch, shuffle=True, num_workers=8, drop_last=True, persistent_workers=True)
 print(f"train pairs {len(train_ds)}, val pairs {len(val_ds)}")
 
 torch.manual_seed(0)
+model = build_model(vars(args)).cuda()
 if args.kind == "diffusion":
-    model = DenoiserUNet3D(in_ch=2, cond_dim=3, ch=ch).cuda()
     diff = Diffusion(T=1000, schedule="cosine", pred="v")
-else:
-    model = DenoiserUNet3D(in_ch=1, cond_dim=3, ch=ch).cuda()
 ema = copy.deepcopy(model).eval().requires_grad_(False)
 print(f"model: {n_params(model) / 1e6:.1f} M parameters")
 opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=1e-4 if args.kind == "unet" else 0.0)
 sched = torch.optim.lr_scheduler.LambdaLR(opt, lambda s: min(1.0, (s + 1) / 500))
 
 
-def step_loss(net, x, y, c):
-    """x = snow now, y = snow later (0/1), c = conditions."""
+def step_loss(net, x, y, c, train=False):
+    """x = snow now, y = snow later (0/1), c = conditions as stored (B, 3)."""
+    c = cond_features(c, args.cond_v)
     if args.kind == "diffusion":
         x_s = to_signed(x)
+        if train and args.cfg_drop > 0:             # classifier-free guidance: hide snow-now + conditions
+            drop = torch.rand(len(x), device=x.device) < args.cfg_drop
+            x_s = torch.where(drop[:, None, None, None, None], torch.zeros_like(x_s), x_s)
+            c = torch.where(drop[:, None], torch.zeros_like(c), c)
         denoiser = lambda xt, t: net(torch.cat([xt, x_s], 1), t, c)   # glue the snow-now channel on
         return diff.loss(denoiser, to_signed(y))
     t0 = torch.zeros(len(x), dtype=torch.long, device=x.device)       # unet: no noise level, always 0
@@ -106,7 +122,7 @@ while step < args.steps:
     for x, y, c in dl:
         x, y, c = x.cuda(non_blocking=True), y.cuda(non_blocking=True), c.cuda(non_blocking=True)
         with torch.autocast("cuda", dtype=torch.bfloat16):
-            loss = step_loss(model, x, y, c)
+            loss = step_loss(model, x, y, c, train=True)
         opt.zero_grad(set_to_none=True)
         loss.backward()
         torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)

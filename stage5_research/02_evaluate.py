@@ -36,7 +36,7 @@ sys.path.insert(0, str(ROOT))
 from snowlib.dataset import Experiment
 from snowlib.diffusion import Diffusion, to_signed
 from snowlib.metrics import surface_per_ice_voxel
-from snowlib.models import DenoiserUNet3D
+from snowlib.conditional import CondDiffusion, CondUNet
 from snowlib.physics import ArrheniusRate, coarsen, sigma_for
 from snowlib.torch_data import CondPairs
 
@@ -48,26 +48,27 @@ p.add_argument("--n_ens", type=int, default=4, help="diffusion samples per held-
 p.add_argument("--ddim_steps", type=int, default=0,
                help="0 = full 1000-step DDPM (default; DDIM with few steps under-generates ice, see README)")
 p.add_argument("--batch", type=int, default=32)
+p.add_argument("--diffusion_run", default=None, help="default: outputs/stage4/improve/best.json if present, else the v1 run")
+p.add_argument("--unet_run", default=None)
+p.add_argument("--guidance", type=float, default=None, help="classifier-free guidance (needs a model trained with it)")
+p.add_argument("--out", default=None, help="default: outputs/stage5")
 args = p.parse_args()
-out = ROOT / "outputs/stage5"; out.mkdir(parents=True, exist_ok=True)
+out = Path(args.out) if args.out else ROOT / "outputs/stage5"; out.mkdir(parents=True, exist_ok=True)
+best_file = ROOT / "outputs/stage4/improve/best.json"
+best = json.load(open(best_file)) if best_file.exists() else {}
+d_run = Path(args.diffusion_run or best.get("diffusion_run") or ROOT / f"outputs/stage4/diffusion_holdout{args.holdout}")
+u_run = Path(args.unet_run or best.get("unet_run") or ROOT / f"outputs/stage4/unet_holdout{args.holdout}")
+guidance = args.guidance if args.guidance is not None else best.get("guidance", 1.0)
 rng = np.random.default_rng(0)
 
 # ---------------------------------------------------------------- models
 law = ArrheniusRate()
-law.coef = np.array(json.load(open(out / "physics_calibration.json"))["coef"])
-
-
-def load(kind, in_ch):
-    ck = torch.load(ROOT / f"outputs/stage4/{kind}_holdout{args.holdout}/best.pt", map_location="cuda")
-    ch = tuple(int(c) for c in ck["args"]["ch"].split(","))
-    m = DenoiserUNet3D(in_ch=in_ch, cond_dim=3, ch=ch).cuda().eval()
-    m.load_state_dict(ck["ema"])
-    print(f"{kind}: EMA weights from step {ck['step']}")
-    return m
-
-
-unet, dmodel = load("unet", 1), load("diffusion", 2)
-diff = Diffusion(T=1000, schedule="cosine", pred="v")
+law.coef = np.array(json.load(open(ROOT / "outputs/stage5/physics_calibration.json"))["coef"])
+unet = CondUNet(u_run / "best.pt")
+sampler = CondDiffusion(d_run / "best.pt", guidance=guidance)
+print(f"U-Net: {u_run.name} (step {unet.step});  diffusion: {d_run.name} (step {sampler.step}), guidance {guidance}")
+json.dump({"diffusion_run": str(d_run), "unet_run": str(u_run), "guidance": guidance, "n_ens": args.n_ens,
+           "per_k_heldout": args.per_k_heldout}, open(out / "models_used.json", "w"), indent=1)
 
 # ---------------------------------------------------------------- test cubes
 shards = sorted((ROOT / "outputs/stage4/pairs").glob("*.npz"))
@@ -94,18 +95,14 @@ rows, examples = [], {}
 for set_name, (ds, with_t0, per_k, n_ens) in sets.items():
     idx = pick(ds, per_k, with_t0)
     print(f"\n[{set_name}] {len(idx)} cubes, {n_ens} diffusion sample(s) each", flush=True)
-    bs = max(1, args.batch // n_ens)          # cubes x ensemble members per GPU batch stays <= args.batch
-    for b in range(0, len(idx), bs):          # (128 x 64^3 x 64 channels exceeds a PyTorch upsampling limit)
+    # cubes x ensemble members (x2 with guidance) per GPU pass stays <= args.batch
+    # (128 x 64^3 x 64 channels exceeds a PyTorch upsampling limit)
+    bs = max(1, args.batch // (n_ens * (2 if guidance != 1.0 else 1)))
+    for b in range(0, len(idx), bs):
         bi = idx[b:b + bs]
         x, y, c = (torch.stack(v) for v in zip(*[ds[i] for i in bi]))
-        xg, cg = x.cuda(), c.cuda()
-        with torch.no_grad(), torch.autocast("cuda", dtype=torch.bfloat16):
-            prob = torch.sigmoid(unet(xg, torch.zeros(len(bi), dtype=torch.long, device="cuda"), cg).float())
-        xs = to_signed(xg).repeat(n_ens, 1, 1, 1, 1)
-        den = lambda xt, t: dmodel(torch.cat([xt, xs], 1), t, cg.repeat(n_ens, 1))
-        gen_ = diff.sample_fast(den, xs.shape, steps=args.ddim_steps) if args.ddim_steps else diff.sample(den, xs.shape)[0]
-        samp = (gen_ > 0).view(n_ens, len(bi), *x.shape[1:])
-        prob, samp = prob.cpu().numpy()[:, 0], samp.cpu().numpy()[:, :, 0]
+        prob = unet.prob(x, c).cpu().numpy()
+        samp = sampler.sample(x, c, n=n_ens, steps=args.ddim_steps).view(n_ens, len(bi), *x.shape[2:]).cpu().numpy()
         for j, i in enumerate(bi):
             t, k = int(ds.meta[i, 0]), int(ds.meta[i, 1])
             name, exp = ds.names[i], Experiment.from_name(ds.names[i])

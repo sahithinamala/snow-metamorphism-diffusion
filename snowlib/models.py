@@ -58,17 +58,25 @@ class ResBlock(nn.Module):
     """conv -> add the (projected) embedding -> conv, with a shortcut connection (output = input + change).
     The embedding is how the noise level (and, in Stage 4, temperature etc.) reaches every layer."""
 
-    def __init__(self, cin, cout, emb_dim):
+    def __init__(self, cin, cout, emb_dim, film=False):
         super().__init__()
         self.n1, self.c1 = nn.GroupNorm(8, cin), nn.Conv3d(cin, cout, 3, padding=1)
-        self.emb = nn.Linear(emb_dim, cout)
+        self.film = film
+        self.emb = nn.Linear(emb_dim, 2 * cout if film else cout)
         self.n2, self.c2 = nn.GroupNorm(8, cout), nn.Conv3d(cout, cout, 3, padding=1)
         self.skip = nn.Conv3d(cin, cout, 1) if cin != cout else nn.Identity()
 
     def forward(self, x, emb):
         h = self.c1(F.silu(self.n1(x)))
-        h = h + self.emb(emb)[:, :, None, None, None]
-        h = self.c2(F.silu(self.n2(h)))
+        e = self.emb(emb)[:, :, None, None, None]
+        if self.film:
+            # FiLM / adaptive GroupNorm (Stage 4 v2): the embedding SCALES and SHIFTS the normalised features,
+            # a stronger, multiplicative way for noise level + conditions to steer every layer
+            scale, shift = e.chunk(2, dim=1)
+            h = self.n2(h) * (1 + scale) + shift
+        else:
+            h = self.n2(h + e)                    # original: the embedding is simply ADDED
+        h = self.c2(F.silu(h))
         return self.skip(x) + h
 
 
@@ -77,18 +85,18 @@ class DenoiserUNet3D(nn.Module):
     in_ch:    1 for Stage 3 (just the noisy cube). Stage 4 adds the initial snow cube as extra channel(s).
     cond_dim: 0 for Stage 3. Stage 4 passes a vector of conditions (temperature, gradient, time ahead)."""
 
-    def __init__(self, in_ch=1, out_ch=1, ch=(32, 64, 128, 128), emb_dim=128, cond_dim=0):
+    def __init__(self, in_ch=1, out_ch=1, ch=(32, 64, 128, 128), emb_dim=128, cond_dim=0, film=False):
         super().__init__()
         self.emb_dim = emb_dim
         self.t_mlp = nn.Sequential(nn.Linear(emb_dim, emb_dim * 2), nn.SiLU(), nn.Linear(emb_dim * 2, emb_dim))
         self.c_mlp = (nn.Sequential(nn.Linear(cond_dim, emb_dim * 2), nn.SiLU(), nn.Linear(emb_dim * 2, emb_dim))
                       if cond_dim else None)
         self.inp = nn.Conv3d(in_ch, ch[0], 3, padding=1)
-        self.enc = nn.ModuleList([ResBlock(ch[i], ch[i], emb_dim) for i in range(len(ch))])
+        self.enc = nn.ModuleList([ResBlock(ch[i], ch[i], emb_dim, film) for i in range(len(ch))])
         self.down = nn.ModuleList([nn.Conv3d(ch[i], ch[i + 1], 3, stride=2, padding=1) for i in range(len(ch) - 1)])
-        self.mid = ResBlock(ch[-1], ch[-1], emb_dim)
+        self.mid = ResBlock(ch[-1], ch[-1], emb_dim, film)
         self.up = nn.ModuleList([nn.Conv3d(ch[i + 1], ch[i], 3, padding=1) for i in reversed(range(len(ch) - 1))])
-        self.dec = nn.ModuleList([ResBlock(2 * ch[i], ch[i], emb_dim) for i in reversed(range(len(ch) - 1))])
+        self.dec = nn.ModuleList([ResBlock(2 * ch[i], ch[i], emb_dim, film) for i in reversed(range(len(ch) - 1))])
         self.out = nn.Sequential(nn.GroupNorm(8, ch[0]), nn.SiLU(), nn.Conv3d(ch[0], out_ch, 3, padding=1))
         nn.init.zeros_(self.out[-1].weight); nn.init.zeros_(self.out[-1].bias)   # start by predicting 0 noise
 
