@@ -277,12 +277,12 @@ Scripts add the project root to `sys.path` themselves, so run them from the proj
 | 1 Understand | download, open, visualise, quantify change every 4 h | **done** for DF_light_grad_10_3; **running on all 20** + cross-experiment comparison (§7.4) |
 | 2 Baseline | 3D U-Net: cube now → same snow 24 h later | **done** |
 | 3 Diffusion | unconditional DDPM: noise, ε/v-prediction, loss, sampling | **done**: run 1 (ε) failed, diagnosed; run 2 (v) generates realistic snow (§9.6) |
-| 4 Conditioning | + initial structure, temperature, gradient, Δt | **done**: both models trained; the demo shows correct single-factor responses and a failure on an unseen combination (§10.6) |
-| 5 Research | hold out −8 °C, compare diffusion vs U-Net vs physics vs real | **v1 done** (§11.4); re-run with the improved models pending |
+| 4 Conditioning | + initial structure, temperature, gradient, Δt | **done**, then **improved** by an automated loop (§10.6–10.7) |
+| 5 Research | hold out −8 °C, compare diffusion vs U-Net vs physics vs real | **done**: v1 (§11.4) and improved (§11.5) |
 
 ---
 
-### Status snapshot (2026-11-28, 14:15 UTC)
+### Status snapshot (2026-11-28, 18:20 UTC): all stages complete
 | item | state |
 |---|---|
 | downloads | **all 20 complete** (139 GB unzipped) |
@@ -292,7 +292,7 @@ Scripts add the project root to `sys.path` themselves, so run them from the proj
 | Stage 4 training + demo | **done** (§10.6) |
 | Stage 5 evaluation (v1 models) | **done** (§11.4), archived in `outputs/stage5/v1_models/` |
 | Stage 4 improvement loop | **done**: round 1 winner = C3 with guidance 2 (§10.7) |
-| Stage 5 with improved models | **running** since 14:13 (tmux window `improve`), ~18:15 |
+| Stage 5 with improved models | **done** (§11.5) |
 
 ---
 
@@ -944,8 +944,57 @@ The ice-fraction error at 96 h is: copy 0.052, physics 0.052, U-Net **0.128**, d
   0.078 held-out, 0.107 in-dist), so −8 °C, between the trained −3 and −17 °C, is handled fine.
 - Figures: `metrics_vs_dt.png`, `ssa_trajectories.png`, `examples_<exp>.png`.
 
-### 11.5 Findings: improved models
-*After the improvement loop (§10.7).*
+### 11.5 Findings: improved models (`outputs/stage5/`, models in `models_used.json`)
+**Models used:** diffusion = C3 (`diffusion_v2_long`) with guidance w = 2, 2 samples per held-out cube; U-Net = v2.
+The held-out set has 640 cubes: all t = 0 cubes plus 12 random start times per (experiment, Δt). It differs
+slightly from v1's 720, so the copy scores move by about 0.004.
+
+**Held-out (−8 °C), before → after:**
+
+| method | ice IoU ↑ | change recall ↑ | ice-frac error ↓ | SSA ratio | SSA error ↓ |
+|---|---|---|---|---|---|
+| copy | 0.607 → 0.603 | 0 | 0.025 → 0.026 | 1.05 | 0.092 → 0.094 |
+| physics | 0.601 → 0.596 | 0.11 | 0.025 → 0.026 | 0.97 | 0.101 → 0.105 |
+| U-Net | 0.623 → **0.629** | **0.50** → **0.50** | 0.052 → 0.051 | 1.06 → 1.13 | 0.155 → 0.207 ✗ |
+| **diffusion** | 0.592 → **0.626** ✓ | 0.44 → 0.40 | 0.029 → 0.029 | 1.02 → 1.04 | **0.078 → 0.082** |
+
+**Held-out by horizon** (improved models):
+
+| Δt | IoU copy / diffusion / U-Net | SSA ratio diffusion / U-Net | ice-frac error diffusion / U-Net |
+|---|---|---|---|
+| 4 h | 0.887 / **0.893** / **0.895** | 1.01 / 0.96 | 0.003 / 0.004 |
+| 12 h | 0.746 / 0.780 / **0.798** | 1.01 / 0.96 | 0.010 / 0.013 |
+| 24 h | 0.592 / 0.635 / **0.664** | 1.03 / 0.99 | 0.020 / 0.034 |
+| 48 h | 0.464 / **0.483** / **0.483** | **1.05** / 1.29 | **0.043** / 0.080 |
+| 96 h | 0.329 / **0.341** / 0.306 | **1.08** / 1.53 | **0.068** / 0.125 |
+
+**Conclusions**
+1. **The improvements transfer to the unseen −8 °C test.** The diffusion IoU rose from 0.592 to **0.626**:
+   - it now **beats copying** at every horizon
+   - it **ties the U-Net** overall (0.626 vs 0.629)
+   - it is the **best of all methods at 96 h** (0.341 vs U-Net 0.306 and copy 0.329)
+2. **Diffusion keeps its realism.** It has the lowest SSA error of the learned models (0.082 vs U-Net 0.207) and
+   an ice amount close to the truth. In `ssa_trajectories.png`, the diffusion predictions (green) follow the real
+   SSA curve of all four −8 °C experiments, predicted only from their first scan.
+3. **The U-Net degrades at long horizons.** Its 96 h SSA ratio is 1.53 and its ice-fraction error is twice
+   diffusion's. On RG_light_grad_100_8 its predicted surface explodes (×5). A lower BCE (v2) made it *more
+   confident, not more physical*: the SSA error rose from 0.155 to 0.207.
+4. **The price of guidance:** diffusion recovers fewer of the truly changed voxels (0.44 → 0.40). The U-Net still
+   leads that metric (0.50).
+5. **Physics baseline:** good for RG snow, but far too fast for DF_light_iso_8. It over-coarsens: the Arrhenius
+   law fitted mostly on RG/DF at −3 °C overestimates the rate at −8 °C for fresh snow.
+6. **Generalisation gap ≈ 0.** Held-out and in-distribution scores are similar for every method (diffusion IoU
+   0.626 held-out vs 0.619 in-dist), so interpolating to an unseen temperature works.
+
+**Overall:** the improved conditional diffusion model is the best all-round predictor of snow metamorphism here.
+It matches the deterministic U-Net on voxel accuracy, beats it at long horizons, and is the only learned model
+whose predicted snow stays physically realistic (SSA, ice amount) up to 96 h on unseen conditions.
+
+**Remaining limits:**
+- Single 64³ cubes (0.54 mm) give limited context.
+- It's weaker on unseen *combinations* of conditions (§10.6), though guidance training fixed the tested cases.
+- It still recovers only about 40% of the truly changed voxels.
+- Each result is a single run, with no repeated seeds.
 
 ---
 

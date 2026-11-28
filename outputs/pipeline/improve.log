@@ -19,3 +19,5 @@
 [2026-11-28 14:12:54] END   select_round1 (exit 0)
 [2026-11-28 14:12:54] round 1 produced a better model -> stop the loop
 [2026-11-28 14:12:54] START stage5_evaluate_v2
+[2026-11-28 18:13:02] END   stage5_evaluate_v2 (exit 0)
+[2026-11-28 18:13:02] === IMPROVEMENT LOOP + STAGE 5 DONE ===
