@@ -4,3 +4,19 @@
 [2026-11-27 23:27:47] stage1 DF_light_iso_3 exit 0
 [2026-11-27 23:43:45] stage1 DF_light_iso_8 exit 0
 [2026-11-27 23:43:49] stage1 DH_light_iso_3 exit 0
+[2026-11-27 23:46:56] stage1 FC_light_iso_3 exit 0
+[2026-11-28 00:04:35] stage1 RG_light_grad_40_8 exit 0
+[2026-11-28 00:05:51] stage1 RG_light_grad_10_8 exit 0
+[2026-11-28 00:09:48] stage1 RG_light_grad_100_8 exit 0
+[2026-11-28 00:25:47] stage1 RG_light_grad_40_3 exit 0
+[2026-11-28 00:28:19] stage1 RG_light_grad_10_3 exit 0
+[2026-11-28 00:30:22] stage1 RG_light_grad_100_3 exit 0
+[2026-11-28 00:48:26] stage1 RG_light_grad_10_17 exit 0
+[2026-11-28 00:50:27] stage1 RG_light_grad_40_17 exit 0
+[2026-11-28 00:52:51] stage1 RG_light_grad_100_17 exit 0
+[2026-11-28 01:10:59] stage1 RG_light_iso_3 exit 0
+[2026-11-28 01:14:05] stage1 RG_dense_grad_10_3 exit 0
+[2026-11-28 01:18:22] stage1 RG_dense_grad_40_3 exit 0
+[2026-11-28 01:38:46] stage1 RG_dense_grad_100_3 exit 0
+[2026-11-28 01:38:46] comparison
+[2026-11-28 01:38:54] END stage1 all (exit 0)

@@ -7,9 +7,9 @@ coarsen. The simplest numerical model of 'interface moves to reduce curvature, v
 Blurring for a time Δt with diffusion coefficient D gives sigma² = 2·D·Δt, so
     sigma(Δt) = sqrt(2 · D · Δt)
 and D (voxels²/hour) is a rate that depends on the conditions. Temperature enters through an Arrhenius law
-(vapour pressure grows ~exponentially with temperature):
-    ln D = a - b / T_kelvin + c · gradient
-a, b, c are fitted on the TRAINING experiments only.
+(vapour pressure grows ~exponentially with temperature), plus the gradient and the starting snow's detail s0:
+    ln D = a - b / T_kelvin + c · gradient + d · ln(s0)
+a, b, c, d are fitted on the TRAINING experiments only.
 
 What it ignores (honestly): the temperature GRADIENT's real effect (vapour flux along z -> faceting, depth hoar,
 upward ice transport), settling, grain-boundary effects. It is a baseline, not a full snow model; a proper
@@ -33,13 +33,20 @@ def sigma_for(D: float, dt_hours: float) -> float:
 
 
 class ArrheniusRate:
-    """ln D = a - b / T_K + c * grad (grad in K/m)."""
+    """ln D = a - b / T_K + c * grad  [+ d * ln(s0)]
+    s0 = surface per ice voxel of the STARTING snow: fine, detailed snow (high s0) coarsens faster than snow that
+    is already rounded. The learned models see the starting structure, so the physics baseline should too."""
 
-    def fit(self, temps_C, grads, Ds):
-        A = np.c_[np.ones(len(Ds)), -1.0 / (np.asarray(temps_C) + 273.15), np.asarray(grads)]
-        self.coef, *_ = np.linalg.lstsq(A, np.log(Ds), rcond=None)
+    def fit(self, temps_C, grads, Ds, s0=None):
+        cols = [np.ones(len(Ds)), -1.0 / (np.asarray(temps_C) + 273.15), np.asarray(grads, float)]
+        if s0 is not None:
+            cols.append(np.log(np.asarray(s0)))
+        self.coef, *_ = np.linalg.lstsq(np.c_[tuple(cols)], np.log(Ds), rcond=None)
         return self
 
-    def __call__(self, temp_C, grad):
-        a, b, c = self.coef
-        return float(np.exp(a - b / (temp_C + 273.15) + c * grad))
+    def __call__(self, temp_C, grad, s0=None):
+        a, b, c = self.coef[:3]
+        lnD = a - b / (temp_C + 273.15) + c * grad
+        if len(self.coef) == 4:
+            lnD += self.coef[3] * np.log(np.clip(s0, 0.05, 2.0))
+        return float(np.exp(lnD))

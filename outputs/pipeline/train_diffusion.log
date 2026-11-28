@@ -1,0 +1,6 @@
+training experiments (16): ['DF_light_grad_100_3', 'DF_light_grad_10_3', 'DF_light_grad_40_3', 'DF_light_iso_3', 'DH_light_iso_3', 'FC_light_iso_3', 'RG_dense_grad_100_3', 'RG_dense_grad_10_3', 'RG_dense_grad_40_3', 'RG_light_grad_100_17', 'RG_light_grad_100_3', 'RG_light_grad_10_17', 'RG_light_grad_10_3', 'RG_light_grad_40_17', 'RG_light_grad_40_3', 'RG_light_iso_3']
+held out (4): ['DF_light_iso_8', 'RG_light_grad_100_8', 'RG_light_grad_10_8', 'RG_light_grad_40_8']
+train pairs 41680, val pairs 10420
+model: 12.6 M parameters
+step   1000  train 0.2537  val(EMA) 0.3663  6.3 min *best*
+step   2000  train 0.0666  val(EMA) 0.0968  12.6 min *best*

@@ -1,0 +1,23 @@
+DF_light_grad_100_3     D = 0.1073 vox²/h   sigma(Δt): 4h:0.32 12h:2.58 24h:2.40 48h:0.50 96h:5.00
+DF_light_grad_10_3      D = 0.0988 vox²/h   sigma(Δt): 4h:0.92 12h:1.26 24h:1.77 48h:3.13 96h:4.40
+DF_light_grad_40_3      D = 0.1427 vox²/h   sigma(Δt): 4h:0.50 12h:0.50 24h:0.50 48h:5.00 96h:4.88
+DF_light_iso_3          D = 0.0643 vox²/h   sigma(Δt): 4h:0.88 12h:1.26 24h:1.50 48h:2.58 96h:3.51
+DH_light_iso_3          D = 0.0151 vox²/h   sigma(Δt): 4h:0.99 12h:0.92 24h:1.14 48h:2.06 96h:1.13
+FC_light_iso_3          D = 0.0310 vox²/h   sigma(Δt): 4h:0.75 12h:0.92 24h:1.15 48h:1.71 96h:2.45
+RG_dense_grad_100_3     D = 0.0019 vox²/h   sigma(Δt): 4h:0.77 12h:0.50 24h:0.50 48h:0.50 96h:0.50
+RG_dense_grad_10_3      D = 0.0161 vox²/h   sigma(Δt): 4h:0.12 12h:0.76 24h:0.90 48h:1.12 96h:1.79
+RG_dense_grad_40_3      D = 0.0026 vox²/h   sigma(Δt): 4h:0.76 12h:0.14 24h:0.50 48h:0.81 96h:0.50
+RG_light_grad_100_17    D = 0.0017 vox²/h   sigma(Δt): 4h:0.50 12h:0.50 24h:0.09 48h:0.50 96h:0.50
+RG_light_grad_100_3     D = 0.0127 vox²/h   sigma(Δt): 4h:0.70 12h:1.33 24h:0.50 48h:0.50 96h:1.68
+RG_light_grad_10_17     D = 0.0122 vox²/h   sigma(Δt): 4h:0.36 12h:0.81 24h:0.87 48h:1.16 96h:1.47
+RG_light_grad_10_3      D = 0.0645 vox²/h   sigma(Δt): 4h:0.76 12h:0.97 24h:1.32 48h:2.11 96h:3.69
+RG_light_grad_40_17     D = 0.0062 vox²/h   sigma(Δt): 4h:0.50 12h:0.54 24h:0.86 48h:1.14 96h:0.83
+RG_light_grad_40_3      D = 0.1021 vox²/h   sigma(Δt): 4h:0.50 12h:0.81 24h:1.99 48h:2.31 96h:4.72
+RG_light_iso_3          D = 0.0240 vox²/h   sigma(Δt): 4h:0.25 12h:0.84 24h:1.00 48h:1.52 96h:2.15
+
+Arrhenius fit: ln D = 25.36 - 7706/T + -0.0115·grad   (rms error in ln D: 1.18)
+  predicted D at -8 °C,   0 K/m: 0.0246
+  predicted D at -8 °C,  10 K/m: 0.0219
+  predicted D at -8 °C,  40 K/m: 0.0155
+  predicted D at -8 °C, 100 K/m: 0.0078
+saved to /lambda/nfs/us-west-3-fs/sahithi/_exp/code/outputs/stage5

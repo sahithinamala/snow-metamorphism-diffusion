@@ -42,3 +42,9 @@
 [2026-11-27 23:45:38] START download_RG_light_iso_3
 [2026-11-27 23:45:39] END   download_RG_light_iso_3 (exit 0)
 [2026-11-27 23:45:39] START make_pairs
+[2026-11-28 01:29:05] END   make_pairs (exit 0)
+[2026-11-28 01:29:05] pair files ready: 20 / 20
+[2026-11-28 01:29:05] START train_diffusion
+[2026-11-28 01:29:05] START train_unet
+[2026-11-28 01:29:05] START calibrate_physics
+[2026-11-28 01:37:36] END   calibrate_physics (exit 0)

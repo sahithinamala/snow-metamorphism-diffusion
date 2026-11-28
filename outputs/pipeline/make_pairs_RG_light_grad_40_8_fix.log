@@ -1,0 +1,7 @@
+
+=== RG_light_grad_40_8: rounded grains, light snow, gradient 40 K/m, mean temperature -8 °C
+    shape (39, 900, 1300, 1300), attrs {}
+    loaded 59 GB in 86s
+    WARNING empty/broken scans at t = [38] -> excluded
+    settling: top sinks 12 voxels, bottom 16
+    2880 pairs (2304 train / 576 val) -> RG_light_grad_40_8.npz  [7.9 min]

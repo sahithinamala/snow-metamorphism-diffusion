@@ -35,6 +35,9 @@ N = 64
 PER_T_K = {"train": 16, "val": 4}      # cubes per (start scan, horizon)
 X_SPLIT = {"train": (0, 800), "val": (864, None)}
 OUT = ROOT / "outputs" / "stage4"
+# RG_light_grad_40_8 has 39 scans; the authors say 148-164 h are missing. Steps 0..36 each change ~3 % of voxels but
+# step 37->38 changes 11 % -> scan 38 comes after the gap (probably 164 h), so its t*4 h = 152 h label is wrong.
+KNOWN_TIME_GAPS = {"RG_light_grad_40_8": [38]}
 
 
 def downloaded(name):
@@ -66,6 +69,9 @@ def process(name):
     # a broken scan can be partly filled (RG_light_iso_3 at 104 h: 40% of normal ice), so flag any scan whose
     # ice fraction is more than 30% away from the experiment median (real change over 7 days is far smaller)
     valid = np.abs(ice / np.median(ice) - 1) < 0.3
+    # scans that LOOK fine but sit after an undocumented time gap: their t*4 h label would be wrong
+    for t in KNOWN_TIME_GAPS.get(name, []):
+        valid[t] = False
     if not valid.all():
         print(f"    WARNING empty/broken scans at t = {np.where(~valid)[0].tolist()} -> excluded", flush=True)
 

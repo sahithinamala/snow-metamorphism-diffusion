@@ -169,6 +169,12 @@ Small cubes are fastest because they touch few blocks. That's one reason all mod
   - **The check now:** a scan is excluded when its ice fraction is more than **30% away from the experiment's
     median**. Real change over 7 days is far smaller. Excluded scans are left out of pairs and out of the
     settling measurement.
+  - **`RG_light_grad_40_8` has 39 scans.**
+    - Steps 0→37 each change about 3% of voxels, but step 37→38 changes **11%**. So scan 38 comes *after*
+      the documented 148–164 h gap (probably at 164 h), and its t × 4 h = 152 h label is wrong.
+    - It's excluded explicitly (`KNOWN_TIME_GAPS` in `01_make_pairs.py`) and this experiment's pairs were
+      rebuilt. It's held out, so training is unaffected.
+    - Its Stage 1 curves still plot scan 38 at "152 h".
   - **Stage 1 metrics** for `RG_light_iso_3` are computed on every scan, so its curves show a spike at 104 h.
     That spike is the broken scan, not real snow behaviour.
 
@@ -276,14 +282,15 @@ Scripts add the project root to `sys.path` themselves, so run them from the proj
 
 ---
 
-### Status snapshot (2026-11-27, 23:40 UTC)
+### Status snapshot (2026-11-28, 01:45 UTC)
 | item | state |
 |---|---|
 | downloads | **all 20 complete** (139 GB unzipped) |
-| Stage 1 on all experiments | 4 of 20 done, 3 running (tmux window `stage1`) |
+| Stage 1 on all experiments | **done** + comparison (§7.4) |
 | Stage 3 rigorous validation | **done** (§9.6): local structure matches, ice amount 23% low and too little variety |
-| Stage 4 pairs | 7 of 20 built; the other 13 are built by the pipeline (with the fixed broken-scan check) once downloads finish |
-| Stage 4 training, Stage 5 evaluation | queued in the pipeline; expected about 7–8 h from now |
+| Stage 4 pairs | **20 / 20** (41,680 train / 10,420 val pairs from 16 training experiments) |
+| Stage 4 training | **running since 01:29**: U-Net ends ~02:35, diffusion ~04:45; physics calibration **done** |
+| Stage 5 evaluation | queued; expected ~07:00 |
 
 ---
 
@@ -360,7 +367,32 @@ python stage1_explore/05_compare.py                           # runs automatical
 - **Empty scans** now give NaN metrics instead of crashing (`metrics.summary`).
 - **The broken 104 h scan of `RG_light_iso_3`** is not empty, so it shows up as a spike in that experiment's
   curves (§2.6).
-- *Results: when the run finishes.*
+**Results across all 20 experiments** (`outputs/stage1/_comparison/`, SSA on the central 400³ cube):
+
+| SSA lost over 7 days | 0 K/m | 10 K/m | 40 K/m | 100 K/m |
+|---|---|---|---|---|
+| DF light, −3 °C | 34% | 42% | 58% | **67%** |
+| RG light, −3 °C | 10% | 18% | 27% | 31% |
+| RG light, −8 °C (held out) | – | 11% | 18% | 17% |
+| RG light, −17 °C | – | 6% | 9% | 8% |
+| RG dense, −3 °C | – | 8% | **−5%** | **−29%** (SSA rises) |
+
+Other starting points: DF_light_iso_8 lost 29%, DH lost 26% and FC lost 9%. FC and DH start at only 22–26 m²/kg,
+against 65 m²/kg for DF.
+
+1. **A temperature gradient speeds up the transformation strongly.** In the gallery, DF at 40–100 K/m ends as
+   large angular faceted crystals, the start of depth hoar.
+2. **Colder snow changes more slowly, consistently across all gradients.** −8 °C falls between −3 and −17 °C,
+   which is the interpolation that Stage 5 tests.
+3. **Snow type matters most.** Fresh DF snow transforms far more than already-aged FC, DH or RG.
+4. **A strong gradient can *increase* SSA.**
+   - RG light at 100 K/m rises from 32 to 34 m²/kg in the first 20 h before falling.
+   - RG dense at 40 and 100 K/m ends with higher SSA and smaller grains than it started with.
+   - New faceted crystal growth is adding surface, not just rounding it off. That's real gradient
+     metamorphism, and a pure curvature (rounding) model can't represent it.
+5. **Density:** DF densifies from settling (76–91 → 97–124 kg/m³). RG light at 100 K/m *loses* density in the
+   centre cube (239 → 224 kg/m³), consistent with the gradient carrying ice away.
+6. **Data artefacts are visible as expected:** the spike at 104 h in RG_light_iso_3 is the broken scan.
 
 ---
 
@@ -741,6 +773,17 @@ python stage5_research/02_evaluate.py          --holdout -8   # all predictors (
      (24 cubes, interpolated over a σ grid).
   2. Fit D per experiment, then fit (a, b, c) across experiments.
 - **Smoke test** on 1 experiment: the σ needed grows from 0.9 (4 h) to 4.9 (96 h), so roughly diffusive as assumed.
+- **Full calibration** (16 training experiments):
+  - With temperature and gradient only, the fit is `ln D = 25.4 − 7706/T − 0.0115·grad`, with an rms error in
+    ln D of 1.18 (about 3×).
+  - The temperature term is physically sensible: 7,706 K is of the order of the sublimation enthalpy of ice
+    (about 51 kJ/mol, i.e. about 6,100 K).
+  - Adding the **starting snow's detail s0** (its surface per ice voxel), `ln D = 26.8 − 6849/T − 0.0149·grad
+    + 3.07·ln s0`, cuts the error to **0.86**. Detailed snow coarsens much faster, roughly D ∝ s0³.
+  - **This version is used in Stage 5,** with s0 taken from each input cube. The learned models see the input
+    structure, so the physics baseline gets the same information.
+  - **Gradient experiments fit badly** (σ² not growing steadily with Δt), as expected from finding 4 in §7.4.
+  - Outputs: `outputs/stage5/physics_calibration.{json,png}`.
 - **Limits (stated honestly):**
   - It ignores the real effect of the gradient: vapour flux along z, faceting, depth hoar and upward ice transport.
   - It ignores the settling.

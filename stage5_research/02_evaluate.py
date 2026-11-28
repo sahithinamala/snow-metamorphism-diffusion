@@ -110,7 +110,8 @@ for set_name, (ds, with_t0, per_k, n_ens) in sets.items():
             name, exp = ds.names[i], Experiment.from_name(ds.names[i])
             xi, yi = x[j, 0].numpy() > 0, y[j, 0].numpy() > 0
             preds = {"copy": xi,
-                     "physics": coarsen(xi, sigma_for(law(exp.mean_temp_C, exp.gradient_K_per_m), 4 * k)),
+                     "physics": coarsen(xi, sigma_for(law(exp.mean_temp_C, exp.gradient_K_per_m,
+                                                          surface_per_ice_voxel(xi)), 4 * k)),
                      "unet": prob[j] > 0.5,
                      "diffusion": samp[0, j]}
             changed, s_true = xi != yi, surface_per_ice_voxel(yi)
