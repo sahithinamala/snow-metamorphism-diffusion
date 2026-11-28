@@ -1,0 +1,7 @@
+unet: EMA weights from step 10000
+diffusion: EMA weights from step 30000
+held-out experiments: ['DF_light_iso_8', 'RG_light_grad_100_8', 'RG_light_grad_10_8', 'RG_light_grad_40_8']
+
+[held-out] 720 cubes, 4 diffusion sample(s) each
+  8/720
+  16/720

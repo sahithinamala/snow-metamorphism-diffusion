@@ -4,3 +4,12 @@ train pairs 41680, val pairs 10420
 model: 12.6 M parameters
 step   1000  train 0.2514  val(EMA) 0.2083  6.3 min *best*
 step   2000  train 0.1945  val(EMA) 0.1775  12.6 min *best*
+step   3000  train 0.1899  val(EMA) 0.1710  18.9 min *best*
+step   4000  train 0.2094  val(EMA) 0.2297  25.2 min
+step   5000  train 0.2026  val(EMA) 0.1831  31.7 min
+step   6000  train 0.1931  val(EMA) 0.1746  38.2 min
+step   7000  train 0.1926  val(EMA) 0.1716  44.5 min
+step   8000  train 0.1894  val(EMA) 0.1692  50.7 min *best*
+step   9000  train 0.1848  val(EMA) 0.1677  57.1 min *best*
+step  10000  train 0.1863  val(EMA) 0.1658  63.3 min *best*
+done -> /lambda/nfs/us-west-3-fs/sahithi/_exp/code/outputs/stage4/unet_holdout-8

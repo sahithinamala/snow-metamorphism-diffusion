@@ -1,0 +1,5 @@
+T=  -3 °C, grad=  0 K/m: surface per ice voxel vs Δt [0.48  0.47  0.438 0.392 0.361]
+T= -17 °C, grad=  0 K/m: surface per ice voxel vs Δt [0.489 0.488 0.484 0.459 0.417]
+T=  -3 °C, grad=100 K/m: surface per ice voxel vs Δt [0.407 0.373 0.31  0.308 0.278]
+T= -17 °C, grad=100 K/m: surface per ice voxel vs Δt [0.49  0.463 0.4   0.322 0.261]
+saved to /lambda/nfs/us-west-3-fs/sahithi/_exp/code/outputs/stage4

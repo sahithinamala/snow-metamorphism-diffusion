@@ -48,3 +48,11 @@
 [2026-11-28 01:29:05] START train_unet
 [2026-11-28 01:29:05] START calibrate_physics
 [2026-11-28 01:37:36] END   calibrate_physics (exit 0)
+[2026-11-28 02:34:42] END   train_unet (exit 0)
+[2026-11-28 03:37:39] END   train_diffusion (exit 0)
+[2026-11-28 03:37:39] START stage4_demo
+[2026-11-28 04:10:15] END   stage4_demo (exit 0)
+[2026-11-28 04:10:15] START stage5_evaluate
+[2026-11-28 04:11:35] END   stage5_evaluate (exit 1)
+[2026-11-28 04:11:35] === PIPELINE DONE ===
+[2026-11-28 04:11:51] START stage5_evaluate (rerun)

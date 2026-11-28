@@ -94,8 +94,9 @@ rows, examples = [], {}
 for set_name, (ds, with_t0, per_k, n_ens) in sets.items():
     idx = pick(ds, per_k, with_t0)
     print(f"\n[{set_name}] {len(idx)} cubes, {n_ens} diffusion sample(s) each", flush=True)
-    for b in range(0, len(idx), args.batch):
-        bi = idx[b:b + args.batch]
+    bs = max(1, args.batch // n_ens)          # cubes x ensemble members per GPU batch stays <= args.batch
+    for b in range(0, len(idx), bs):          # (128 x 64^3 x 64 channels exceeds a PyTorch upsampling limit)
+        bi = idx[b:b + bs]
         x, y, c = (torch.stack(v) for v in zip(*[ds[i] for i in bi]))
         xg, cg = x.cuda(), c.cuda()
         with torch.no_grad(), torch.autocast("cuda", dtype=torch.bfloat16):
@@ -123,7 +124,7 @@ for set_name, (ds, with_t0, per_k, n_ens) in sets.items():
                              "ice_frac_err": abs(pr.mean() - yi.mean())})
             if set_name == "held-out" and t == 0 and (name, k) not in examples:
                 examples[(name, k)] = (xi, yi, samp[:, j], prob[j], preds["physics"])
-        print(f"  {min(b + args.batch, len(idx))}/{len(idx)}", flush=True)
+        print(f"  {min(b + bs, len(idx))}/{len(idx)}", flush=True)
 
 df = pd.DataFrame(rows)
 df["ssa_ratio"] = df.pred_surface / df.true_surface

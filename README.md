@@ -277,20 +277,20 @@ Scripts add the project root to `sys.path` themselves, so run them from the proj
 | 1 Understand | download, open, visualise, quantify change every 4 h | **done** for DF_light_grad_10_3; **running on all 20** + cross-experiment comparison (§7.4) |
 | 2 Baseline | 3D U-Net: cube now → same snow 24 h later | **done** |
 | 3 Diffusion | unconditional DDPM: noise, ε/v-prediction, loss, sampling | **done**: run 1 (ε) failed, diagnosed; run 2 (v) generates realistic snow (§9.6) |
-| 4 Conditioning | + initial structure, temperature, gradient, Δt | code written and smoke-tested; **queued in the tmux pipeline**: starts when all data + pairs are ready (§13a) |
-| 5 Research | hold out −8 °C, compare diffusion vs U-Net vs physics vs real | code written; **queued in the tmux pipeline** after Stage 4 |
+| 4 Conditioning | + initial structure, temperature, gradient, Δt | **done**: both models trained; the demo shows correct single-factor responses and a failure on an unseen combination (§10.6) |
+| 5 Research | hold out −8 °C, compare diffusion vs U-Net vs physics vs real | **running** |
 
 ---
 
-### Status snapshot (2026-11-28, 01:45 UTC)
+### Status snapshot (2026-11-28, 04:20 UTC)
 | item | state |
 |---|---|
 | downloads | **all 20 complete** (139 GB unzipped) |
 | Stage 1 on all experiments | **done** + comparison (§7.4) |
 | Stage 3 rigorous validation | **done** (§9.6): local structure matches, ice amount 23% low and too little variety |
 | Stage 4 pairs | **20 / 20** (41,680 train / 10,420 val pairs from 16 training experiments) |
-| Stage 4 training | **running since 01:29**: U-Net ends ~02:35, diffusion ~04:45; physics calibration **done** |
-| Stage 5 evaluation | queued; expected ~07:00 |
+| Stage 4 training + demo | **done** (§10.6) |
+| Stage 5 evaluation | **running** (tmux window `stage5`); the first attempt crashed (batch too large, fixed); expected ~08:00 |
 
 ---
 
@@ -709,24 +709,62 @@ The same 24 starting cubes are predicted under different requested conditions (�
 - **Expected behaviour:** the surface should fall with Δt, and fall faster when warmer.
 - Also shows 4 different sampled futures of the same input.
 
-### 10.6 Findings so far
-- **Settling per experiment** (total over the experiment, in voxels):
+### 10.6 Findings
+**Settling across all 20 experiments** (total over the experiment, in voxels; `outputs/stage4/alignment/`):
 
-  | experiment | top | bottom |
-  |---|---|---|
-  | DF_light_iso_3 (0 K/m, −3 °C) | 144 | 8 |
-  | DF_light_grad_10_3 | 169 | 12 |
-  | DF_light_grad_40_3 | 266 | 17 |
-  | DF_light_grad_100_3 | **4** | 6 |
-  | DF_light_iso_8 (−8 °C) | 64 | 3 |
-  | DH_light_iso_3 (depth hoar) | **0** | 0 |
-  | FC_light_iso_3 (faceted) | **0** | 0 |
-- **Fresh (DF) snow settles a lot; aged snow (DH, FC) doesn't settle at all.** That fits physics: older snow
-  has a strong, well-bonded skeleton.
-- **Colder snow settles less:** −8 °C sinks about half as much as −3 °C.
-- **DF at 100 K/m barely settles but changes fastest** (7–17% of voxels per 4 h). The strong gradient seems to
-  stiffen the structure quickly. *These are single-run observations.*
-- **No empty scans so far.** RG_light_iso_3 and RG_light_grad_40_8, which have the documented gaps, aren't processed yet.
+| experiment | top | bottom | | experiment | top | bottom |
+|---|---|---|---|---|---|---|
+| DF_light_iso_3 | 144 | 8 | | RG_light_iso_3 | 0 | 0 |
+| DF_light_grad_10_3 | 170 | 12 | | RG_light_grad_10_3 / _8 / _17 | 5 / 1 / 0 | 8 / 2 / 0 |
+| DF_light_grad_40_3 | **266** | 18 | | RG_light_grad_40_3 / _8 / _17 | 18 / 12 / 4 | 20 / 16 / 10 |
+| DF_light_grad_100_3 | 4 | 6 | | RG_light_grad_100_3 / _8 / _17 | 4 / 10 / 12 | 4 / 8 / 12 |
+| DF_light_iso_8 | 65 | 3 | | RG_dense_grad_10 / 40 / 100_3 | 7 / 22 / 4 | 6 / 21 / 2 |
+| DH_light_iso_3 | 0 | 0 | | FC_light_iso_3 | 0 | 0 |
+
+- **Only fresh DF snow really compacts:** the top sinks much more than the bottom.
+- **All aged snow (RG, FC, DH) is essentially rigid.** Where it moves at all (≤ 22 voxels), top and bottom move
+  together, so the whole sample shifts rather than compacting.
+- Within DF, colder snow settles less (−8 °C: 65 vs −3 °C: 144). DF at 100 K/m barely settles yet changes fastest.
+
+**Training** (`outputs/stage4/{diffusion,unet}_holdout-8/train_log.csv`): 16 experiments, 41,680 train pairs and
+10,420 val pairs.
+
+| model | steps | time | validation loss (EMA) | note |
+|---|---|---|---|---|
+| conditional U-Net | 10,000 | 63 min | BCE 0.208 → **0.166** | still improving at the end |
+| conditional diffusion | 30,000 | 126 min | v-MSE 0.366 → **0.0247** | still improving slowly |
+
+The two runs shared the GPU for the first 63 min (about 6.3 min per 1,000 steps each). Alone, the diffusion
+model ran at about 3.2 min per 1,000 steps.
+
+**Demo: does the model listen to the conditions?** (`03_demo.py`, `outputs/stage4/demo_conditions.png`)
+- Setup: the same 20 real DF cubes from DF_light_iso_3 at 0 h. For each requested condition, the mean surface
+  per ice voxel (∝ SSA) of the generated futures, starting at 0.490:
+
+  | requested condition | 4 h | 12 h | 24 h | 48 h | 96 h |
+  |---|---|---|---|---|---|
+  | −3 °C, 0 K/m | 0.480 | 0.470 | 0.438 | 0.392 | 0.361 |
+  | −17 °C, 0 K/m | 0.489 | 0.488 | 0.484 | 0.459 | 0.417 |
+  | −3 °C, 100 K/m | 0.407 | 0.373 | 0.310 | 0.308 | 0.278 |
+  | −17 °C, 100 K/m | 0.490 | 0.463 | 0.400 | 0.322 | **0.261** |
+- ✓ **Longer Δt → less surface**, steadily.
+- ✓ **Gradient:** 100 K/m transforms much faster than 0 K/m, as in the real data (§7.4).
+- ✓ **Temperature without a gradient:** −17 °C transforms clearly less than −3 °C. The model *never saw DF snow at
+  −17 °C*, so it transferred the temperature effect from RG snow to DF snow.
+- ✗ **The combination −17 °C + 100 K/m is wrong.** It starts slowly, as cold snow should, but by 96 h it predicts
+  *more* change than −3 °C + 100 K/m. Real data says the opposite: RG at 100 K/m loses 31% of its SSA at −3 °C
+  but 8% at −17 °C.
+  - Fresh snow + very cold + strong gradient never occurs in training, and the model combines the two effects
+    wrongly at long horizons.
+  - **Lesson:** a conditional model interpolates individual factors well, but can fail on *unseen combinations*
+    of them.
+
+**Several futures of one input** (`demo_samples.png`, −3 °C, 10 K/m, +96 h):
+- The 4 samples differ a lot. Some keep the input's grains; others are almost unrelated (a single new blob, or
+  an empty cube).
+- At long horizons the model is very uncertain, and it sometimes leans on "what snow generally looks like" more
+  than on *this* snow. That's partly honest uncertainty (the real 48 h tracked IoU is only 0.20), but it
+  suggests the input is under-used at long Δt. Stage 5 measures this against the real futures.
 
 ---
 
@@ -811,6 +849,11 @@ python stage5_research/02_evaluate.py          --holdout -8   # all predictors (
 | 41-scan experiment | DF_light_grad_100_3 is one scan short, undocumented | checked for a mid-sequence gap; most likely the last scan is missing |
 | pretrained models | none exist for snow | train from scratch |
 | GitHub size limit | 100 MB per file | push code + small outputs; pairs/samples/checkpoints stay local |
+| broken placeholder scan | RG_light_iso_3 at 104 h has 40% of normal ice and passed the first check (< 20%) | flag scans > 30% from the median |
+| undocumented time gap | RG_light_grad_40_8 scan 38 comes after the gap (step change 11% vs 3%) | `KNOWN_TIME_GAPS`, pairs rebuilt |
+| DDIM bias | few-step sampling under-generates ice | full 1,000-step sampler for all results |
+| Stage 5 crash | 32 cubes × 4 ensemble members = 128 at once exceeded a PyTorch upsampling size limit | batch = 32 / ensemble size; the pipeline only writes DONE on success |
+| pkill / pgrep self-match | killing by command-line pattern also matched the shell running the command | kill by exact PID |
 
 ---
 

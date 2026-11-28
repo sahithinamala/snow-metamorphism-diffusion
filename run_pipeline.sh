@@ -53,7 +53,8 @@ wait $P1; wait $P2; wait $P3
 
 # ---- 4. Stage 4 demo + Stage 5 evaluation ----
 run stage4_demo    $PY stage4_conditional/03_demo.py --holdout -8
-run stage5_evaluate $PY stage5_research/02_evaluate.py --holdout -8
-
-say "=== PIPELINE DONE ==="
-touch "$LOG/DONE"
+if run stage5_evaluate $PY stage5_research/02_evaluate.py --holdout -8; then
+    say "=== PIPELINE DONE ==="; touch "$LOG/DONE"
+else
+    say "=== PIPELINE FINISHED WITH AN ERROR in stage5_evaluate (see $LOG/stage5_evaluate.log) ==="
+fi
