@@ -5,3 +5,17 @@
 [2026-11-28 07:57:03] START train_C3
 [2026-11-28 07:57:03] START train_unet_v2
 [2026-11-28 07:57:03] START score_C0
+[2026-11-28 09:00:16] END   score_C0 (exit 0)
+[2026-11-28 09:50:46] END   train_unet_v2 (exit 0)
+[2026-11-28 12:03:32] END   train_C1 (exit 0)
+[2026-11-28 12:03:33] END   train_C3 (exit 0)
+[2026-11-28 12:03:33] START score_C1
+[2026-11-28 12:49:49] END   score_C1 (exit 0)
+[2026-11-28 12:49:49] START score_C3
+[2026-11-28 12:50:09] START score_C1b (C1 at guidance 1.5, extra)
+[2026-11-28 13:57:25] END   score_C1b (exit 0)
+[2026-11-28 14:12:50] END   score_C3 (exit 0)
+[2026-11-28 14:12:50] START select_round1
+[2026-11-28 14:12:54] END   select_round1 (exit 0)
+[2026-11-28 14:12:54] round 1 produced a better model -> stop the loop
+[2026-11-28 14:12:54] START stage5_evaluate_v2

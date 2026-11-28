@@ -1,0 +1,15 @@
+training experiments (16): ['DF_light_grad_100_3', 'DF_light_grad_10_3', 'DF_light_grad_40_3', 'DF_light_iso_3', 'DH_light_iso_3', 'FC_light_iso_3', 'RG_dense_grad_100_3', 'RG_dense_grad_10_3', 'RG_dense_grad_40_3', 'RG_light_grad_100_17', 'RG_light_grad_100_3', 'RG_light_grad_10_17', 'RG_light_grad_10_3', 'RG_light_grad_40_17', 'RG_light_grad_40_3', 'RG_light_iso_3']
+held out (4): ['DF_light_iso_8', 'RG_light_grad_100_8', 'RG_light_grad_10_8', 'RG_light_grad_40_8']
+train pairs 41680, val pairs 10420
+model: 12.7 M parameters
+step   1000  train 0.2604  val(EMA) 0.3688  13.1 min *best*
+step   2000  train 0.2045  val(EMA) 0.2048  26.2 min *best*
+step   3000  train 0.1934  val(EMA) 0.1785  39.4 min *best*
+step   4000  train 0.1890  val(EMA) 0.1712  52.5 min *best*
+step   5000  train 0.1884  val(EMA) 0.1673  64.6 min *best*
+step   6000  train 0.1847  val(EMA) 0.1656  74.3 min *best*
+step   7000  train 0.1844  val(EMA) 0.1638  83.8 min *best*
+step   8000  train 0.1825  val(EMA) 0.1628  93.3 min *best*
+step   9000  train 0.1792  val(EMA) 0.1625  102.8 min *best*
+step  10000  train 0.1817  val(EMA) 0.1616  112.3 min *best*
+done -> /lambda/nfs/us-west-3-fs/sahithi/_exp/code/outputs/stage4/unet_v2

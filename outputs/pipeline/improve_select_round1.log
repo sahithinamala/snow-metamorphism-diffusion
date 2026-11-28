@@ -1,0 +1,10 @@
+candidate                                run  guidance  composite  iou_gain  iou_gain_96h  ssa_err  ice_frac_err  change_recall  consistency  better_than_C0
+       C3   outputs/stage4/diffusion_v2_long       2.0    -0.1130    0.0226        0.0313   0.1053        0.0303         0.3492            4            True
+       C1        outputs/stage4/diffusion_v2       1.0    -0.1593   -0.0106       -0.0083   0.1129        0.0357         0.4306            4           False
+       C3   outputs/stage4/diffusion_v2_long       1.0    -0.1504   -0.0050        0.0016   0.1134        0.0320         0.4229            3           False
+      C1b        outputs/stage4/diffusion_v2       1.5    -0.1621    0.0095        0.0122   0.1354        0.0362         0.3927            3           False
+       C0 outputs/stage4/diffusion_holdout-8       1.0    -0.1346   -0.0074        0.0063   0.0965        0.0308         0.4085            2           False
+       C1        outputs/stage4/diffusion_v2       2.0    -0.1538    0.0096        0.0062   0.1300        0.0334         0.3634            2           False
+
+best diffusion: C3 (guidance 2.0) -> improved over C0: True
+best U-Net: /lambda/nfs/us-west-3-fs/sahithi/_exp/code/outputs/stage4/unet_v2 (val BCE 0.1616)

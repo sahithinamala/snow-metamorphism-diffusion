@@ -282,7 +282,7 @@ Scripts add the project root to `sys.path` themselves, so run them from the proj
 
 ---
 
-### Status snapshot (2026-11-28, 08:00 UTC)
+### Status snapshot (2026-11-28, 14:15 UTC)
 | item | state |
 |---|---|
 | downloads | **all 20 complete** (139 GB unzipped) |
@@ -291,7 +291,8 @@ Scripts add the project root to `sys.path` themselves, so run them from the proj
 | Stage 4 pairs | **20 / 20** (41,680 train / 10,420 val pairs from 16 training experiments) |
 | Stage 4 training + demo | **done** (§10.6) |
 | Stage 5 evaluation (v1 models) | **done** (§11.4), archived in `outputs/stage5/v1_models/` |
-| Stage 4 improvement loop | **round 1 running since 07:57** (tmux window `improve`, §10.7); then Stage 5 is re-run |
+| Stage 4 improvement loop | **done**: round 1 winner = C3 with guidance 2 (§10.7) |
+| Stage 5 with improved models | **running** since 14:13 (tmux window `improve`), ~18:15 |
 
 ---
 
@@ -813,7 +814,37 @@ surface than −3 °C, which gives 4 checks; v1 fails DF at 100 K/m.
 
 The U-Net is selected by its own validation BCE.
 
-*Results: in progress.*
+**Results** (validation only; `outputs/stage4/improve/*/score.json`, decision in `best.json`):
+
+| candidate | composite ↑ | iou_gain ↑ | iou_gain 96 h | SSA err ↓ | ice err ↓ | change recall | consistency |
+|---|---|---|---|---|---|---|---|
+| **C3, w = 2 (selected)** | **−0.113** | **+0.023** | **+0.031** | 0.105 | **0.030** | 0.35 | **4/4** |
+| C0 = v1 baseline | −0.135 | −0.007 | +0.006 | **0.096** | 0.031 | 0.41 | 2/4 |
+| C3, w = 1 | −0.150 | −0.005 | +0.002 | 0.113 | 0.032 | 0.42 | 3/4 |
+| C1, w = 1 | −0.159 | −0.011 | −0.008 | 0.113 | 0.036 | **0.43** | 4/4 |
+| C1, w = 1.5 (extra) | −0.162 | +0.010 | +0.012 | 0.135 | 0.036 | 0.39 | 3/4 |
+| C1, w = 2 | −0.154 | +0.010 | +0.006 | 0.130 | 0.033 | 0.36 | 2/4 |
+
+Here C1 = FiLM + v2 features + CFG training, and C3 = C1 + long-horizon oversampling. Both were trained for
+30k steps and reached a validation v-MSE of 0.0232 / 0.0234, against 0.0247 for v1.
+
+- **Round 1 found a better model,** so the loop stopped and round 2 wasn't needed.
+- **Selected: C3 sampled with guidance w = 2.** It passes all three criteria:
+  - its composite is +0.022 above C0
+  - it passes 4/4 physics checks against 2/4
+  - its 96 h IoU gain is +0.031 against +0.006
+- **The input under-use problem is largely fixed.** C3 now beats copying the input, increasingly so at longer
+  horizons (IoU gain +0.010 / +0.026 / +0.031 at 4 / 24 / 96 h).
+- **Physics consistency is fixed.** DF at 100 K/m now gives 0.379 at −17 °C against 0.275 at −3 °C, the correct
+  order with a wide margin (v1 had it reversed).
+- **Guidance is a dial between "follow the input" and "dare to change":**
+  - higher w gives better IoU and lower change recall (0.42 → 0.35 for C3)
+  - with C1, w > 1 also hurt SSA and consistency
+- **Not fixed:** the SSA error at 96 h (0.208 vs v1's 0.148). Long-horizon structure stays the weakest point.
+- **Caveat:** these margins are modest, and each horizon has 32 cubes. Stage 5 on the unseen −8 °C runs is the
+  real test.
+- **U-Net:** v2 (FiLM + v2 features) reaches a validation BCE of **0.1616**, against 0.1658 for v1 at the same
+  10k steps, so v2 is used in Stage 5.
 
 ---
 

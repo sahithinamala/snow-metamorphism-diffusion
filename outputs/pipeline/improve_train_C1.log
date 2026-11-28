@@ -1,0 +1,35 @@
+training experiments (16): ['DF_light_grad_100_3', 'DF_light_grad_10_3', 'DF_light_grad_40_3', 'DF_light_iso_3', 'DH_light_iso_3', 'FC_light_iso_3', 'RG_dense_grad_100_3', 'RG_dense_grad_10_3', 'RG_dense_grad_40_3', 'RG_light_grad_100_17', 'RG_light_grad_100_3', 'RG_light_grad_10_17', 'RG_light_grad_10_3', 'RG_light_grad_40_17', 'RG_light_grad_40_3', 'RG_light_iso_3']
+held out (4): ['DF_light_iso_8', 'RG_light_grad_100_8', 'RG_light_grad_10_8', 'RG_light_grad_40_8']
+train pairs 41680, val pairs 10420
+model: 12.7 M parameters
+step   1000  train 0.2450  val(EMA) 0.3544  13.1 min *best*
+step   2000  train 0.0577  val(EMA) 0.1081  26.3 min *best*
+step   3000  train 0.0477  val(EMA) 0.0508  39.5 min *best*
+step   4000  train 0.0445  val(EMA) 0.0369  52.6 min *best*
+step   5000  train 0.0418  val(EMA) 0.0327  64.8 min *best*
+step   6000  train 0.0396  val(EMA) 0.0307  74.6 min *best*
+step   7000  train 0.0472  val(EMA) 0.0306  84.4 min *best*
+step   8000  train 0.0376  val(EMA) 0.0289  94.1 min *best*
+step   9000  train 0.0365  val(EMA) 0.0280  103.9 min *best*
+step  10000  train 0.0359  val(EMA) 0.0273  113.2 min *best*
+step  11000  train 0.0374  val(EMA) 0.0272  119.8 min *best*
+step  12000  train 0.0355  val(EMA) 0.0266  126.4 min *best*
+step  13000  train 0.0343  val(EMA) 0.0260  133.0 min *best*
+step  14000  train 0.0355  val(EMA) 0.0260  139.6 min *best*
+step  15000  train 0.0336  val(EMA) 0.0255  146.2 min *best*
+step  16000  train 0.0336  val(EMA) 0.0253  152.8 min *best*
+step  17000  train 0.0327  val(EMA) 0.0250  159.4 min *best*
+step  18000  train 0.0330  val(EMA) 0.0247  166.0 min *best*
+step  19000  train 0.0325  val(EMA) 0.0245  172.6 min *best*
+step  20000  train 0.0328  val(EMA) 0.0244  179.2 min *best*
+step  21000  train 0.0324  val(EMA) 0.0242  185.8 min *best*
+step  22000  train 0.0314  val(EMA) 0.0241  192.4 min *best*
+step  23000  train 0.0318  val(EMA) 0.0238  198.9 min *best*
+step  24000  train 0.0334  val(EMA) 0.0242  205.5 min
+step  25000  train 0.0313  val(EMA) 0.0239  212.1 min
+step  26000  train 0.0312  val(EMA) 0.0235  218.7 min *best*
+step  27000  train 0.0311  val(EMA) 0.0233  225.3 min *best*
+step  28000  train 0.0310  val(EMA) 0.0232  231.9 min *best*
+step  29000  train 0.0312  val(EMA) 0.0232  238.5 min
+step  30000  train 0.0298  val(EMA) 0.0231  245.1 min *best*
+done -> /lambda/nfs/us-west-3-fs/sahithi/_exp/code/outputs/stage4/diffusion_v2
