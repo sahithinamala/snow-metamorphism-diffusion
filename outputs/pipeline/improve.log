@@ -1,2 +1,7 @@
 [2026-11-28 06:56:00] === Stage 4 improvement loop started ===
 [2026-11-28 06:56:00] waiting for the running Stage 5 evaluation (v1 models) to finish
+[2026-11-28 07:57:03] Stage 5 results of the v1 models archived to outputs/stage5/v1_models/
+[2026-11-28 07:57:03] START train_C1
+[2026-11-28 07:57:03] START train_C3
+[2026-11-28 07:57:03] START train_unet_v2
+[2026-11-28 07:57:03] START score_C0

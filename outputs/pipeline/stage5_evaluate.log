@@ -80,3 +80,45 @@ held-out experiments: ['DF_light_iso_8', 'RG_light_grad_100_8', 'RG_light_grad_1
   600/720
   608/720
   616/720
+  624/720
+  632/720
+  640/720
+  648/720
+  656/720
+  664/720
+  672/720
+  680/720
+  688/720
+  696/720
+  704/720
+  712/720
+  720/720
+
+[in-dist] 480 cubes, 1 diffusion sample(s) each
+  32/480
+  64/480
+  96/480
+  128/480
+  160/480
+  192/480
+  224/480
+  256/480
+  288/480
+  320/480
+  352/480
+  384/480
+  416/480
+  448/480
+  480/480
+
+                     ice_iou  change_recall  ice_frac_err  ssa_ratio  ssa_abs_err
+in-dist  copy         0.601          0.000         0.031      1.089        0.144
+         physics      0.604          0.052         0.031      1.023        0.119
+         unet         0.606          0.472         0.050      1.165        0.271
+         diffusion    0.591          0.398         0.032      1.026        0.107
+held-out copy         0.607          0.000         0.025      1.054        0.092
+         physics      0.601          0.105         0.025      0.974        0.101
+         unet         0.623          0.501         0.052      1.064        0.155
+         diffusion    0.592          0.436         0.029      1.017        0.078
+
+saved to /lambda/nfs/us-west-3-fs/sahithi/_exp/code/outputs/stage5

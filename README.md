@@ -278,11 +278,11 @@ Scripts add the project root to `sys.path` themselves, so run them from the proj
 | 2 Baseline | 3D U-Net: cube now → same snow 24 h later | **done** |
 | 3 Diffusion | unconditional DDPM: noise, ε/v-prediction, loss, sampling | **done**: run 1 (ε) failed, diagnosed; run 2 (v) generates realistic snow (§9.6) |
 | 4 Conditioning | + initial structure, temperature, gradient, Δt | **done**: both models trained; the demo shows correct single-factor responses and a failure on an unseen combination (§10.6) |
-| 5 Research | hold out −8 °C, compare diffusion vs U-Net vs physics vs real | **running** |
+| 5 Research | hold out −8 °C, compare diffusion vs U-Net vs physics vs real | **v1 done** (§11.4); re-run with the improved models pending |
 
 ---
 
-### Status snapshot (2026-11-28, 04:20 UTC)
+### Status snapshot (2026-11-28, 08:00 UTC)
 | item | state |
 |---|---|
 | downloads | **all 20 complete** (139 GB unzipped) |
@@ -290,8 +290,8 @@ Scripts add the project root to `sys.path` themselves, so run them from the proj
 | Stage 3 rigorous validation | **done** (§9.6): local structure matches, ice amount 23% low and too little variety |
 | Stage 4 pairs | **20 / 20** (41,680 train / 10,420 val pairs from 16 training experiments) |
 | Stage 4 training + demo | **done** (§10.6) |
-| Stage 5 evaluation (v1 models) | **running** (tmux window `stage5`), ~08:00; becomes the 'before' reference |
-| Stage 4 improvement loop | **queued** (tmux window `improve`, §10.7): starts after that, then re-runs Stage 5 |
+| Stage 5 evaluation (v1 models) | **done** (§11.4), archived in `outputs/stage5/v1_models/` |
+| Stage 4 improvement loop | **round 1 running since 07:57** (tmux window `improve`, §10.7); then Stage 5 is re-run |
 
 ---
 
@@ -877,8 +877,44 @@ python stage5_research/02_evaluate.py          --holdout -8   # all predictors (
   - So it is a physics-*inspired* baseline. A true simulation, solving vapour diffusion and heat transport in
     the pore space, is beyond this project.
 
-### 11.4 Findings
-*To come after the Stage 4 models are trained.*
+### 11.4 Findings: v1 models (`outputs/stage5/v1_models/`)
+Held out: the 4 experiments at −8 °C, never seen in training. That's 720 cubes: all t = 0 cubes plus 16 random
+start times per (experiment, Δt). The diffusion score uses 1 of 4 samples.
+
+| method | ice IoU ↑ | change recall ↑ | ice-fraction error ↓ | SSA ratio (1 = right) | SSA error ↓ |
+|---|---|---|---|---|---|
+| copy | 0.607 | 0.00 | 0.025 | 1.054 | 0.092 |
+| physics | 0.601 | 0.11 | 0.025 | 0.974 | 0.101 |
+| U-Net | **0.623** | **0.50** | 0.052 | 1.064 | 0.155 |
+| diffusion | 0.592 | 0.44 | 0.029 | **1.017** | **0.078** |
+
+**SSA ratio by horizon** (held-out):
+
+| Δt | 4 h | 12 h | 24 h | 48 h | 96 h |
+|---|---|---|---|---|---|
+| copy | 1.00 | 1.01 | 1.03 | 1.06 | 1.17 |
+| physics | 0.99 | 0.97 | 0.97 | 0.95 | 0.99 |
+| U-Net | 0.95 | 0.95 | 0.98 | 1.15 | **1.36** |
+| diffusion | 1.00 | 1.00 | 1.02 | 1.01 | **1.06** |
+
+The ice-fraction error at 96 h is: copy 0.052, physics 0.052, U-Net **0.128**, diffusion 0.062.
+
+**Interpretation**
+- **The U-Net wins the voxel-matching scores** (IoU 0.62, change recall 0.50). It predicts the *average* future,
+  and IoU-type scores reward averages.
+- **But the U-Net is physically wrong at long horizons:** SSA is 36% off at 96 h, and its ice-fraction error is
+  2–2.5× the others'.
+- **Diffusion produces the most realistic snow:** the best SSA at every horizon, and an ice amount close to the
+  truth. It pays with slightly lower IoU, because it commits to *one* sharp, plausible future instead of the
+  blurry mean. This is the **perception–distortion trade-off** between deterministic and generative predictors.
+- **The physics baseline** keeps SSA in range by construction (it's calibrated on SSA) but recovers few of the
+  actually changed voxels (0.11). It isn't a voxel-level predictor.
+- **Temperature interpolation works.** Held-out scores are as good as in-distribution scores (diffusion SSA error:
+  0.078 held-out, 0.107 in-dist), so −8 °C, between the trained −3 and −17 °C, is handled fine.
+- Figures: `metrics_vs_dt.png`, `ssa_trajectories.png`, `examples_<exp>.png`.
+
+### 11.5 Findings: improved models
+*After the improvement loop (§10.7).*
 
 ---
 
@@ -903,6 +939,7 @@ python stage5_research/02_evaluate.py          --holdout -8   # all predictors (
 | DDIM bias | few-step sampling under-generates ice | full 1,000-step sampler for all results |
 | Stage 5 crash | 32 cubes × 4 ensemble members = 128 at once exceeded a PyTorch upsampling size limit | batch = 32 / ensemble size; the pipeline only writes DONE on success |
 | pkill / pgrep self-match | killing by command-line pattern also matched the shell running the command | kill by exact PID |
+| loop waited forever | a finished tmux window idling at `read` still had the evaluate command in its command line, so `pgrep -f` matched it | close finished windows; check the real python process |
 
 ---
 
