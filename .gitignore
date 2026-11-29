@@ -9,3 +9,7 @@ outputs/**/samples.npz
 outputs/**/generated_*.npy
 *.pt
 # everything else in outputs/ (figures, csv tables, logs, json, small npz/npy) IS committed
+
+# personal explainer (kid-friendly guide) - kept local, never pushed
+docs/
+outputs/stage4/pairs_ctx/

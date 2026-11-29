@@ -60,16 +60,28 @@ for shard in sorted((ROOT / "outputs/stage4/pairs").glob("*.npz")):
           " ".join(f"{4 * k}h:{v:.2f}" for k, v in sig_k.items()), flush=True)
 
 T_, G_, D_, S_ = ([r[k] for r in rows] for k in ("temp", "grad", "D", "s0"))
+F_ = [int(r["name"].startswith("DF")) for r in rows]
 law3 = ArrheniusRate().fit(T_, G_, D_)
-law = ArrheniusRate().fit(T_, G_, D_, s0=S_)            # the one used in Stage 5
-rms = lambda L, use_s0: np.sqrt(np.mean([np.log(L(t, g, s if use_s0 else None) / d) ** 2 for t, g, d, s in zip(T_, G_, D_, S_)]))
+law4 = ArrheniusRate().fit(T_, G_, D_, s0=S_)
+law5 = ArrheniusRate().fit(T_, G_, D_, s0=S_, fresh=F_)  # + a fresh-DF-snow term
+rms = lambda L, use_s0: np.sqrt(np.mean([np.log(L(t, g, s if use_s0 else None, f) / d) ** 2
+                                         for t, g, d, s, f in zip(T_, G_, D_, S_, F_)]))
 print(f"\nArrhenius fit (T, grad):     ln D = {law3.coef[0]:.2f} - {law3.coef[1]:.0f}/T + {law3.coef[2]:.4f}·grad"
       f"   rms error in ln D {rms(law3, False):.2f}")
-print(f"Arrhenius fit (T, grad, s0): ln D = {law.coef[0]:.2f} - {law.coef[1]:.0f}/T + {law.coef[2]:.4f}·grad"
-      f" + {law.coef[3]:.2f}·ln(s0)   rms error in ln D {rms(law, True):.2f}   <- used in Stage 5")
+print(f"Arrhenius fit (T, grad, s0):  ln D = {law4.coef[0]:.2f} - {law4.coef[1]:.0f}/T + {law4.coef[2]:.4f}·grad"
+      f" + {law4.coef[3]:.2f}·ln(s0)   rms error in ln D {rms(law4, True):.2f}")
+print(f"Arrhenius fit (+ fresh DF):  ln D = {law5.coef[0]:.2f} - {law5.coef[1]:.0f}/T + {law5.coef[2]:.4f}·grad"
+      f" + {law5.coef[3]:.2f}·ln(s0) + {law5.coef[4]:+.2f}·fresh   rms error in ln D {rms(law5, True):.2f}")
+# keep the extra term only if it clearly helps: DF snow exists only at -3 °C in training, so a 'fresh' effect cannot be
+# separated from temperature, and an unhelpful extra parameter would only add extrapolation risk at -8 °C
+law = law5 if rms(law5, True) < rms(law4, True) - 0.05 else law4
+print(f"-> used in Stage 5: {'with' if law is law5 else 'WITHOUT'} the fresh-DF term")
 for g in (0, 10, 40, 100):
-    print(f"  predicted D at {args.holdout} °C, {g:3d} K/m (s0 = 0.35): {law(args.holdout, g, 0.35):.4f}")
-json.dump({"holdout": args.holdout, "coef": law.coef.tolist(), "coef_without_s0": law3.coef.tolist(), "experiments": rows},
+    print(f"  predicted D at {args.holdout} °C, {g:3d} K/m: DF (s0 0.45) {law(args.holdout, g, 0.45, 1):.4f}"
+          f"   RG (s0 0.22) {law(args.holdout, g, 0.22, 0):.4f}")
+json.dump({"holdout": args.holdout, "coef": law.coef.tolist(),
+           "terms": ["1", "-1/T", "grad", "ln s0"] + (["fresh"] if law is law5 else []),
+           "coef_with_fresh": law5.coef.tolist(), "rms_with_fresh": rms(law5, True), "rms_without_fresh": rms(law4, True), "coef_without_s0": law3.coef.tolist(), "experiments": rows},
           open(out / "physics_calibration.json", "w"), indent=1)
 
 fig, ax = plt.subplots(1, 2, figsize=(12, 4.3))

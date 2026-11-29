@@ -2,6 +2,7 @@
  "diffusion_run": "outputs/stage4/diffusion_v2_long",
  "unet_run": "/lambda/nfs/us-west-3-fs/sahithi/_exp/code/outputs/stage4/unet_v2",
  "guidance": 2.0,
- "n_ens": 2,
- "per_k_heldout": 12
+ "n_ens": 4,
+ "per_k_heldout": 8,
+ "selection_file": "outputs/stage4/improve2/best.json"
 }

@@ -38,8 +38,22 @@ def cond_features(c3: torch.Tensor, version: int) -> torch.Tensor:
 def build_model(args: dict) -> DenoiserUNet3D:
     """Rebuild the network described by a checkpoint's args (works for old and new checkpoints)."""
     ch = tuple(int(c) for c in args["ch"].split(","))
-    return DenoiserUNet3D(in_ch=2 if args["kind"] == "diffusion" else 1, cond_dim=COND_DIM[args.get("cond_v", 1)],
-                          ch=ch, film=args.get("film", False))
+    in_ch = (2 + int(bool(args.get("context", False)))) if args["kind"] == "diffusion" else 1
+    return DenoiserUNet3D(in_ch=in_ch, cond_dim=COND_DIM[args.get("cond_v", 1)], ch=ch, film=args.get("film", False))
+
+
+def ctx_signed(ctx_counts: torch.Tensor) -> torch.Tensor:
+    """Context channel: 128³ neighbourhood of the snow now, 2x-downsampled to 64³; each voxel holds how many of its
+    8 fine voxels are ice (0..8). Scaled to -1..+1 like the other channels."""
+    return ctx_counts.float() / 8.0 * 2 - 1
+
+
+def guidance_per_sample(guidance, c3: torch.Tensor) -> torch.Tensor:
+    """guidance: one number, or a SCHEDULE {"4": w, "12": w, ...} keyed by prediction time in hours."""
+    if not isinstance(guidance, dict):
+        return torch.full((len(c3),), float(guidance), device=c3.device)
+    hours = (96.0 * c3[:, 2]).round().long().tolist()
+    return torch.tensor([float(guidance[str(h)]) for h in hours], device=c3.device)
 
 
 def load(ckpt_path, weights="ema"):
@@ -50,31 +64,42 @@ def load(ckpt_path, weights="ema"):
 
 
 class CondDiffusion:
-    """Sample futures: sampler.sample(x_now01 (B,1,N,N,N), c3 (B,3), n) -> bool (n*B, N,N,N), ensemble-major."""
+    """Sample futures: sampler.sample(x_now01 (B,1,N,N,N), c3 (B,3), n, ctx=None) -> bool (n*B, N,N,N),
+    ensemble-major. guidance = one number or a per-Δt schedule dict (see guidance_per_sample)."""
 
-    def __init__(self, ckpt_path, guidance: float = 1.0):
+    def __init__(self, ckpt_path, guidance=1.0):
         self.model, self.args, self.step = load(ckpt_path)
         self.v = self.args.get("cond_v", 1)
+        self.context = bool(self.args.get("context", False))
         self.w = guidance
-        if guidance != 1.0 and not self.args.get("cfg_drop", 0):
+        self.cfg = isinstance(guidance, dict) or float(guidance) != 1.0
+        if self.cfg and not self.args.get("cfg_drop", 0):
             raise ValueError("guidance != 1 needs a model trained with --cfg_drop > 0")
         self.diff = Diffusion(T=1000, schedule="cosine", pred="v")
 
     @torch.no_grad()
-    def sample(self, x01, c3, n: int = 1, steps: int = 0):
-        xs = to_signed(x01.cuda()).repeat(n, 1, 1, 1, 1)
-        c = cond_features(c3.cuda().float(), self.v).repeat(n, 1)
-        if self.w == 1.0:
+    def sample(self, x01, c3, n: int = 1, steps: int = 0, ctx=None):
+        c3 = c3.cuda().float()
+        cond_img = [to_signed(x01.cuda())]
+        if self.context:
+            if ctx is None:
+                raise ValueError("this model needs the context channel (ctx)")
+            cond_img.append(ctx_signed(ctx.cuda()))
+        xs = torch.cat(cond_img, 1).repeat(n, 1, 1, 1, 1)
+        c = cond_features(c3, self.v).repeat(n, 1)
+        if not self.cfg:
             den = lambda xt, t: self.model(torch.cat([xt, xs], 1), t, c)
         else:
+            w = guidance_per_sample(self.w, c3).repeat(n)[:, None, None, None, None]
             x_null, c_null = torch.zeros_like(xs), torch.zeros_like(c)
 
             def den(xt, t):          # conditional and unconditional in ONE batched forward pass
                 out = self.model(torch.cat([torch.cat([xt, xs], 1), torch.cat([xt, x_null], 1)]),
                                  torch.cat([t, t]), torch.cat([c, c_null])).float()
                 oc, ou = out.chunk(2)
-                return ou + self.w * (oc - ou)
-        out = self.diff.sample_fast(den, xs.shape, steps=steps) if steps else self.diff.sample(den, xs.shape)[0]
+                return ou + w * (oc - ou)
+        shape = (xs.shape[0], 1) + tuple(xs.shape[2:])
+        out = self.diff.sample_fast(den, shape, steps=steps) if steps else self.diff.sample(den, shape)[0]
         return (out > 0)[:, 0]
 
 

@@ -51,10 +51,14 @@ p.add_argument("--batch", type=int, default=32)
 p.add_argument("--diffusion_run", default=None, help="default: outputs/stage4/improve/best.json if present, else the v1 run")
 p.add_argument("--unet_run", default=None)
 p.add_argument("--guidance", type=float, default=None, help="classifier-free guidance (needs a model trained with it)")
+p.add_argument("--quick", action="store_true", help="smoke test: 2 cubes per set, 5-step sampler, no file outputs")
+p.add_argument("--best", default=None, help="selection file; default: improve2/best.json, else improve/best.json")
 p.add_argument("--out", default=None, help="default: outputs/stage5")
 args = p.parse_args()
 out = Path(args.out) if args.out else ROOT / "outputs/stage5"; out.mkdir(parents=True, exist_ok=True)
-best_file = ROOT / "outputs/stage4/improve/best.json"
+best_file = Path(args.best) if args.best else next(
+    (f for f in (ROOT / "outputs/stage4/improve2/best.json", ROOT / "outputs/stage4/improve/best.json") if f.exists()),
+    ROOT / "outputs/stage4/improve/best.json")
 best = json.load(open(best_file)) if best_file.exists() else {}
 d_run = Path(args.diffusion_run or best.get("diffusion_run") or ROOT / f"outputs/stage4/diffusion_holdout{args.holdout}")
 u_run = Path(args.unet_run or best.get("unet_run") or ROOT / f"outputs/stage4/unet_holdout{args.holdout}")
@@ -63,12 +67,19 @@ rng = np.random.default_rng(0)
 
 # ---------------------------------------------------------------- models
 law = ArrheniusRate()
-law.coef = np.array(json.load(open(ROOT / "outputs/stage5/physics_calibration.json"))["coef"])
+_cal = json.load(open(ROOT / "outputs/stage5/physics_calibration.json"))
+law.coef = np.array(_cal["coef"])
+law.has_s0, law.has_fresh = True, "fresh" in _cal.get("terms", [])
 unet = CondUNet(u_run / "best.pt")
 sampler = CondDiffusion(d_run / "best.pt", guidance=guidance)
 print(f"U-Net: {u_run.name} (step {unet.step});  diffusion: {d_run.name} (step {sampler.step}), guidance {guidance}")
 json.dump({"diffusion_run": str(d_run), "unet_run": str(u_run), "guidance": guidance, "n_ens": args.n_ens,
-           "per_k_heldout": args.per_k_heldout}, open(out / "models_used.json", "w"), indent=1)
+           "per_k_heldout": args.per_k_heldout, "selection_file": str(best_file)},
+          open(out / "models_used.json", "w"), indent=1)
+ctx_dir = ROOT / "outputs/stage4/pairs_ctx" if sampler.context else None
+BINS = np.linspace(0, 1, 11)                        # calibration bins for probability forecasts
+calib = {m: np.zeros((2, 10)) for m in ("unet", "diffusion_ens")}   # [count, observed ice] per bin
+brier = {m: [] for m in calib}
 
 # ---------------------------------------------------------------- test cubes
 shards = sorted((ROOT / "outputs/stage4/pairs").glob("*.npz"))
@@ -88,30 +99,43 @@ def pick(ds, per_k, with_t0):
     return idx
 
 
-sets = {"held-out": (CondPairs(held, "all"), True, args.per_k_heldout, args.n_ens),
-        "in-dist": (CondPairs(train, "val"), False, args.per_k_indist, 1)}
+sets = {"held-out": (CondPairs(held, "all", ctx_dir=ctx_dir), True, args.per_k_heldout, args.n_ens),
+        "in-dist": (CondPairs(train, "val", ctx_dir=ctx_dir), False, args.per_k_indist, 1)}
 
 rows, examples = [], {}
 for set_name, (ds, with_t0, per_k, n_ens) in sets.items():
     idx = pick(ds, per_k, with_t0)
+    if args.quick:
+        idx, args.ddim_steps = idx[:2], 5
     print(f"\n[{set_name}] {len(idx)} cubes, {n_ens} diffusion sample(s) each", flush=True)
     # cubes x ensemble members (x2 with guidance) per GPU pass stays <= args.batch
     # (128 x 64^3 x 64 channels exceeds a PyTorch upsampling limit)
-    bs = max(1, args.batch // (n_ens * (2 if guidance != 1.0 else 1)))
+    bs = max(1, args.batch // (n_ens * (2 if sampler.cfg else 1)))
     for b in range(0, len(idx), bs):
         bi = idx[b:b + bs]
-        x, y, c = (torch.stack(v) for v in zip(*[ds[i] for i in bi]))
+        x, y, c, *ctx = (torch.stack(v) for v in zip(*[ds[i] for i in bi]))
         prob = unet.prob(x, c).cpu().numpy()
-        samp = sampler.sample(x, c, n=n_ens, steps=args.ddim_steps).view(n_ens, len(bi), *x.shape[2:]).cpu().numpy()
+        samp = sampler.sample(x, c, n=n_ens, steps=args.ddim_steps, ctx=ctx[0] if ctx else None) \
+            .view(n_ens, len(bi), *x.shape[2:]).cpu().numpy()
         for j, i in enumerate(bi):
             t, k = int(ds.meta[i, 0]), int(ds.meta[i, 1])
             name, exp = ds.names[i], Experiment.from_name(ds.names[i])
             xi, yi = x[j, 0].numpy() > 0, y[j, 0].numpy() > 0
             preds = {"copy": xi,
                      "physics": coarsen(xi, sigma_for(law(exp.mean_temp_C, exp.gradient_K_per_m,
-                                                          surface_per_ice_voxel(xi)), 4 * k)),
+                                                          surface_per_ice_voxel(xi), exp.snow_type == "DF"), 4 * k)),
                      "unet": prob[j] > 0.5,
                      "diffusion": samp[0, j]}
+            if n_ens > 1:
+                # ENSEMBLE forecast: the share of samples that say 'ice' is a probability; majority vote = point forecast
+                p_ens = samp[:, j].mean(0)
+                preds["diffusion_ens"] = p_ens > 0.5
+                if set_name == "held-out":
+                    for mth, pp in (("unet", prob[j]), ("diffusion_ens", p_ens)):
+                        b_ = np.clip(np.digitize(pp.ravel(), BINS) - 1, 0, 9)
+                        calib[mth][0] += np.bincount(b_, minlength=10)
+                        calib[mth][1] += np.bincount(b_, weights=yi.ravel().astype(float), minlength=10)
+                        brier[mth].append(float(np.mean((pp - yi) ** 2)))
             changed, s_true = xi != yi, surface_per_ice_voxel(yi)
             for mth, pr in preds.items():
                 rows.append({"set": set_name, "experiment": name, "t": t, "dt_h": 4 * k, "method": mth,
@@ -126,12 +150,29 @@ for set_name, (ds, with_t0, per_k, n_ens) in sets.items():
 df = pd.DataFrame(rows)
 df["ssa_ratio"] = df.pred_surface / df.true_surface
 df.to_csv(out / "per_cube.csv", index=False)
-M = ["copy", "physics", "unet", "diffusion"]
+M = ["copy", "physics", "unet", "diffusion"] + (["diffusion_ens"] if "diffusion_ens" in set(df.method) else [])
 cols = ["ice_iou", "change_recall", "ice_frac_err", "ssa_ratio"]
 summ = df.groupby(["set", "method"])[cols].mean().reindex(pd.MultiIndex.from_product([["in-dist", "held-out"], M]))
 summ["ssa_abs_err"] = df.assign(e=(df.ssa_ratio - 1).abs()).groupby(["set", "method"]).e.mean()
 summ.to_csv(out / "summary.csv")
 print("\n", summ.round(3).to_string())
+
+# ---------------------------------------------------------------- calibration of probability forecasts (held-out)
+if brier["diffusion_ens"]:
+    cal = {m: {"brier": float(np.mean(brier[m])), "bin_count": calib[m][0].tolist(),
+               "observed_ice": (calib[m][1] / np.maximum(calib[m][0], 1)).tolist()} for m in calib}
+    json.dump(cal, open(out / "calibration.json", "w"), indent=1)
+    print(f"\nBrier score (lower = better): U-Net {cal['unet']['brier']:.4f}   diffusion ensemble "
+          f"({args.n_ens} samples) {cal['diffusion_ens']['brier']:.4f}")
+    fig, ax = plt.subplots(figsize=(5, 5))
+    centres = (BINS[:-1] + BINS[1:]) / 2
+    for m in calib:
+        ok = calib[m][0] > 0
+        ax.plot(centres[ok], (calib[m][1] / np.maximum(calib[m][0], 1))[ok], "o-", label=f"{m} (Brier {cal[m]['brier']:.4f})")
+    ax.plot([0, 1], [0, 1], "k--", lw=0.8, label="perfectly calibrated")
+    ax.set_xlabel("forecast probability of ice"); ax.set_ylabel("observed frequency of ice"); ax.legend(fontsize=8)
+    ax.set_title("calibration on held-out −8 °C cubes", fontsize=10)
+    fig.tight_layout(); fig.savefig(out / "calibration.png", dpi=110); plt.close(fig)
 
 # ---------------------------------------------------------------- metrics vs Δt (held-out)
 h = df[df.set == "held-out"]

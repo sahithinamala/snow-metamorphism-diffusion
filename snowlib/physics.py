@@ -8,8 +8,8 @@ Blurring for a time Δt with diffusion coefficient D gives sigma² = 2·D·Δt, 
     sigma(Δt) = sqrt(2 · D · Δt)
 and D (voxels²/hour) is a rate that depends on the conditions. Temperature enters through an Arrhenius law
 (vapour pressure grows ~exponentially with temperature), plus the gradient and the starting snow's detail s0:
-    ln D = a - b / T_kelvin + c · gradient + d · ln(s0)
-a, b, c, d are fitted on the TRAINING experiments only.
+    ln D = a - b / T_kelvin + c · gradient + d · ln(s0) + e · fresh
+(fresh = 1 for fresh DF snow, which coarsens differently). Fitted on the TRAINING experiments only.
 
 What it ignores (honestly): the temperature GRADIENT's real effect (vapour flux along z -> faceting, depth hoar,
 upward ice transport), settling, grain-boundary effects. It is a baseline, not a full snow model; a proper
@@ -37,16 +37,23 @@ class ArrheniusRate:
     s0 = surface per ice voxel of the STARTING snow: fine, detailed snow (high s0) coarsens faster than snow that
     is already rounded. The learned models see the starting structure, so the physics baseline should too."""
 
-    def fit(self, temps_C, grads, Ds, s0=None):
+    def fit(self, temps_C, grads, Ds, s0=None, fresh=None):
+        """fresh: 1 for fresh DF snow, 0 otherwise (optional extra term e * fresh)."""
         cols = [np.ones(len(Ds)), -1.0 / (np.asarray(temps_C) + 273.15), np.asarray(grads, float)]
         if s0 is not None:
             cols.append(np.log(np.asarray(s0)))
+        if fresh is not None:
+            cols.append(np.asarray(fresh, float))
+        self.has_s0, self.has_fresh = s0 is not None, fresh is not None
         self.coef, *_ = np.linalg.lstsq(np.c_[tuple(cols)], np.log(Ds), rcond=None)
         return self
 
-    def __call__(self, temp_C, grad, s0=None):
+    def __call__(self, temp_C, grad, s0=None, fresh=None):
         a, b, c = self.coef[:3]
         lnD = a - b / (temp_C + 273.15) + c * grad
-        if len(self.coef) == 4:
-            lnD += self.coef[3] * np.log(np.clip(s0, 0.05, 2.0))
+        i = 3
+        if getattr(self, "has_s0", len(self.coef) >= 4):
+            lnD += self.coef[i] * np.log(np.clip(s0, 0.05, 2.0)); i += 1
+        if getattr(self, "has_fresh", False):
+            lnD += self.coef[i] * float(fresh)
         return float(np.exp(lnD))

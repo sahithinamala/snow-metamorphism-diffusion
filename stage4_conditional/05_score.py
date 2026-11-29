@@ -32,7 +32,8 @@ from snowlib.torch_data import CondPairs
 
 p = argparse.ArgumentParser()
 p.add_argument("--run", required=True)
-p.add_argument("--guidance", type=float, nargs="+", default=[1.0])
+p.add_argument("--guidance", type=float, nargs="*", default=None, help="fixed guidance values (default 1.0 unless --schedule)")
+p.add_argument("--schedule", default=None, help="also score a per-Δt guidance schedule (json from 08_tune_guidance.py)")
 p.add_argument("--out", required=True)
 p.add_argument("--batch", type=int, default=32, help="samples per GPU pass (CFG doubles it internally)")
 p.add_argument("--quick", action="store_true", help="smoke test: few cubes, 20-step sampler")
@@ -41,10 +42,12 @@ out = Path(args.out); out.mkdir(parents=True, exist_ok=True)
 run = Path(args.run)
 ckpt = run / "best.pt"
 
-holdout = torch.load(ckpt, map_location="cpu")["args"]["holdout"]
+ck_args = torch.load(ckpt, map_location="cpu")["args"]
+holdout = ck_args["holdout"]
+ctx_dir = ROOT / "outputs/stage4/pairs_ctx" if ck_args.get("context") else None
 shards = [s for s in sorted((ROOT / "outputs/stage4/pairs").glob("*.npz"))
           if Experiment.from_name(s.stem).mean_temp_C != holdout]
-val = CondPairs(shards, "val")
+val = CondPairs(shards, "val", ctx_dir=ctx_dir)
 rng = np.random.default_rng(0)
 KS = [1, 6, 24]
 idx = []
@@ -63,13 +66,18 @@ def batches(items, bs):
 
 
 results = {"run": str(run), "holdout": holdout, "n_cubes": len(idx), "by_guidance": {}}
-for w in args.guidance:
+if args.guidance is None:
+    args.guidance = [] if args.schedule else [1.0]
+settings = [(str(w), w) for w in args.guidance]
+if args.schedule:
+    settings.append(("sched", json.load(open(args.schedule))))
+for label, w in settings:
     sampler = CondDiffusion(ckpt, guidance=w)
-    bs = args.batch // (2 if w != 1.0 else 1)
+    bs = args.batch // (2 if sampler.cfg else 1)
     rows = []
     for bi in batches(idx, bs):
-        x, y, c = (torch.stack(v) for v in zip(*[val[i] for i in bi]))
-        samp = sampler.sample(x, c, n=1, steps=steps).cpu().numpy()
+        x, y, c, *ctx = (torch.stack(v) for v in zip(*[val[i] for i in bi]))
+        samp = sampler.sample(x, c, n=1, steps=steps, ctx=ctx[0] if ctx else None).cpu().numpy()
         for j, i in enumerate(bi):
             xi, yi, si = x[j, 0].numpy() > 0, y[j, 0].numpy() > 0, samp[j]
             ch = xi != yi
@@ -86,24 +94,27 @@ for w in args.guidance:
     # ---- B. physics consistency --------------------------------------------------------------------
     checks = []
     for src in ("DF_light_iso_3", "RG_light_grad_10_3"):
-        ds = CondPairs([ROOT / f"outputs/stage4/pairs/{src}.npz"], "val")
+        ds = CondPairs([ROOT / f"outputs/stage4/pairs/{src}.npz"], "val", ctx_dir=ctx_dir)
         t0 = np.where(ds.meta[:, 0] == 0)[0]
         t0 = t0[np.unique(ds.meta[t0, 2:5], axis=0, return_index=True)[1]][: (4 if args.quick else 16)]
         x = torch.stack([ds[i][0] for i in t0])
+        cx = torch.stack([ds[i][3] for i in t0]) if ctx_dir else None
         for g in (0, 100):
             surf = {}
             for T in (-3, -17):
                 c = torch.from_numpy(Experiment("x", "DF", "light", g, T).cond_vector(96.0)).repeat(len(x), 1)
                 s_ = []
                 for bi in batches(list(range(len(x))), bs):
-                    s_ += [surface_per_ice_voxel(v) for v in sampler.sample(x[bi], c[bi], n=1, steps=steps).cpu().numpy()]
+                    s_ += [surface_per_ice_voxel(v) for v in sampler.sample(
+                        x[bi], c[bi], n=1, steps=steps, ctx=cx[bi] if cx is not None else None).cpu().numpy()]
                 surf[T] = float(np.nanmean(s_))
             checks.append({"snow": src, "grad": g, "surface_-3": surf[-3], "surface_-17": surf[-17],
                            "margin": surf[-17] - surf[-3], "ok": surf[-17] > surf[-3]})
     R["consistency"] = checks
     R["consistency_pass"] = int(sum(ch["ok"] for ch in checks))
-    results["by_guidance"][str(w)] = R
-    print(f"[{run.name} w={w}] composite {R['composite']:+.4f}  iou_gain {R['iou_gain']:+.4f}  ssa_err {R['ssa_err']:.3f}"
+    R["guidance_value"] = w
+    results["by_guidance"][label] = R
+    print(f"[{run.name} w={label}] composite {R['composite']:+.4f}  iou_gain {R['iou_gain']:+.4f}  ssa_err {R['ssa_err']:.3f}"
           f"  ice_err {R['ice_frac_err']:.4f}  change_recall {R['change_recall']:.3f}  consistency {R['consistency_pass']}/4",
           flush=True)
     for kk, v in R["by_dt"].items():

@@ -32,7 +32,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from snowlib.dataset import Experiment
 from snowlib.diffusion import Diffusion, to_signed
-from snowlib.conditional import build_model, cond_features
+from snowlib.conditional import build_model, cond_features, ctx_signed
 from snowlib.models import n_params
 from snowlib.torch_data import CondPairs
 
@@ -50,6 +50,10 @@ p.add_argument("--cond_v", type=int, default=1, choices=[1, 2], help="condition 
 p.add_argument("--cfg_drop", type=float, default=0.0, help="classifier-free guidance: share of samples whose "
                "snow-now channel and conditions are hidden during training (diffusion only)")
 p.add_argument("--oversample_long", action="store_true", help="sample long horizons more often (weight ∝ √k)")
+p.add_argument("--context", action="store_true", help="extra input channel: 2x-downsampled 128³ neighbourhood "
+               "(needs outputs/stage4/pairs_ctx from 07_add_context.py; diffusion only)")
+p.add_argument("--init_from", default=None, help="warm start: copy weights from this checkpoint (model + EMA); "
+               "input channels that are new (e.g. context) start at zero, so the start equals the parent model")
 p.add_argument("--run_name", default=None, help="output folder under outputs/stage4/ (default <kind>_holdout<T>)")
 args = p.parse_args()
 args.steps = args.steps or (30000 if args.kind == "diffusion" else 10000)
@@ -67,7 +71,9 @@ run.mkdir(parents=True, exist_ok=True)
 json.dump({**vars(args), "train_experiments": [s.stem for s in train_shards], "held_out": held},
           open(run / "args.json", "w"), indent=1)
 
-train_ds, val_ds = CondPairs(train_shards, "train", augment=True), CondPairs(train_shards, "val")
+ctx_dir = ROOT / "outputs/stage4/pairs_ctx" if args.context else None
+train_ds = CondPairs(train_shards, "train", augment=True, ctx_dir=ctx_dir)
+val_ds = CondPairs(train_shards, "val", ctx_dir=ctx_dir)
 if args.oversample_long:   # weak spot of v1 = long horizons -> show them more often (k = 1..24 scans -> weight 1..4.9)
     w = torch.from_numpy(np.sqrt(train_ds.meta[:, 1].astype(np.float64)))
     sampler = torch.utils.data.WeightedRandomSampler(w, num_samples=len(train_ds), replacement=True)
@@ -80,17 +86,31 @@ torch.manual_seed(0)
 model = build_model(vars(args)).cuda()
 if args.kind == "diffusion":
     diff = Diffusion(T=1000, schedule="cosine", pred="v")
+if args.init_from:
+    parent = torch.load(args.init_from, map_location="cuda")
+    own = model.state_dict()
+    for key, val in parent["ema"].items():                   # start from the parent's (smoother) EMA weights
+        if own[key].shape == val.shape:
+            own[key] = val
+        else:                                                 # first conv with a new input channel
+            own[key] = torch.zeros_like(own[key])
+            own[key][:, :val.shape[1]] = val
+            print(f"  warm start: {key} {tuple(val.shape)} -> {tuple(own[key].shape)} (new channel = 0)")
+    model.load_state_dict(own)
+    print(f"warm start from {args.init_from} (step {parent['step']})")
 ema = copy.deepcopy(model).eval().requires_grad_(False)
 print(f"model: {n_params(model) / 1e6:.1f} M parameters")
 opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=1e-4 if args.kind == "unet" else 0.0)
 sched = torch.optim.lr_scheduler.LambdaLR(opt, lambda s: min(1.0, (s + 1) / 500))
 
 
-def step_loss(net, x, y, c, train=False):
-    """x = snow now, y = snow later (0/1), c = conditions as stored (B, 3)."""
+def step_loss(net, x, y, c, ctx=None, train=False):
+    """x = snow now, y = snow later (0/1), c = conditions as stored (B, 3), ctx = context counts (or None)."""
     c = cond_features(c, args.cond_v)
     if args.kind == "diffusion":
         x_s = to_signed(x)
+        if ctx is not None:
+            x_s = torch.cat([x_s, ctx_signed(ctx)], 1)
         if train and args.cfg_drop > 0:             # classifier-free guidance: hide snow-now + conditions
             drop = torch.rand(len(x), device=x.device) < args.cfg_drop
             x_s = torch.where(drop[:, None, None, None, None], torch.zeros_like(x_s), x_s)
@@ -111,18 +131,19 @@ def validate(net):
     tot = 0.0
     for s in range(0, len(val_idx), 32):
         batch = [val_ds[i] for i in val_idx[s:s + 32]]
-        x, y, c = (torch.stack(b).cuda() for b in zip(*batch))
+        x, y, c, *ctx = (torch.stack(b).cuda() for b in zip(*batch))
         with torch.autocast("cuda", dtype=torch.bfloat16):
-            tot += step_loss(net, x, y, c).item() * len(x)
+            tot += step_loss(net, x, y, c, ctx[0] if ctx else None).item() * len(x)
     return tot / len(val_idx)
 
 
 log, step, running, best, t_start = [], 0, [], float("inf"), time.time()
 while step < args.steps:
-    for x, y, c in dl:
+    for x, y, c, *ctx in dl:
         x, y, c = x.cuda(non_blocking=True), y.cuda(non_blocking=True), c.cuda(non_blocking=True)
+        ctx = ctx[0].cuda(non_blocking=True) if ctx else None
         with torch.autocast("cuda", dtype=torch.bfloat16):
-            loss = step_loss(model, x, y, c, train=True)
+            loss = step_loss(model, x, y, c, ctx, train=True)
         opt.zero_grad(set_to_none=True)
         loss.backward()
         torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)

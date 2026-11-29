@@ -1,0 +1,20 @@
+DF_light_grad_100_3: 3180 context cubes, mean ice 0.098  [0.5 min]
+DF_light_grad_10_3: 3280 context cubes, mean ice 0.100  [0.7 min]
+DF_light_grad_40_3: 3280 context cubes, mean ice 0.108  [0.6 min]
+DF_light_iso_3: 3280 context cubes, mean ice 0.099  [0.6 min]
+[skip] DF_light_iso_8
+DH_light_iso_3: 3280 context cubes, mean ice 0.241  [0.6 min]
+FC_light_iso_3: 3280 context cubes, mean ice 0.260  [0.7 min]
+RG_dense_grad_100_3: 3280 context cubes, mean ice 0.360  [1.0 min]
+RG_dense_grad_10_3: 3280 context cubes, mean ice 0.359  [0.8 min]
+RG_dense_grad_40_3: 3280 context cubes, mean ice 0.368  [0.9 min]
+RG_light_grad_100_17: 3280 context cubes, mean ice 0.255  [0.9 min]
+RG_light_grad_100_3: 3180 context cubes, mean ice 0.244  [0.6 min]
+[skip] RG_light_grad_100_8
+RG_light_grad_10_17: 3280 context cubes, mean ice 0.262  [0.9 min]
+RG_light_grad_10_3: 3280 context cubes, mean ice 0.260  [0.8 min]
+[skip] RG_light_grad_10_8
+RG_light_grad_40_17: 3280 context cubes, mean ice 0.255  [0.7 min]
+RG_light_grad_40_3: 3280 context cubes, mean ice 0.246  [0.8 min]
+[skip] RG_light_grad_40_8
+RG_light_iso_3: 3100 context cubes, mean ice 0.255  [0.8 min]

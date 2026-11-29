@@ -1,0 +1,26 @@
+[2026-11-29 07:30:58] === improvement round 2 started ===
+[2026-11-29 07:30:58] START add_context
+[2026-11-29 07:30:59] END   add_context (exit 0)
+[2026-11-29 07:30:59] START train_C4
+[2026-11-29 07:30:59] START tune_C3
+[2026-11-29 10:17:26] END   tune_C3 (exit 0)
+[2026-11-29 10:17:26] START score_C3s
+[2026-11-29 11:05:56] END   train_C4 (exit 0)
+[2026-11-29 11:16:09] END   score_C3s (exit 0)
+[2026-11-29 11:16:10] START score_C4
+[2026-11-29 12:17:16] END   score_C4 (exit 0)
+[2026-11-29 12:17:16] START select_after_C4
+[2026-11-29 12:17:20] END   select_after_C4 (exit 1)
+[2026-11-29 12:17:20] context model warm-starts from outputs/stage4/diffusion_v2_long
+[2026-11-29 12:17:20] START train_C5
+[2026-11-29 13:57:58] END   train_C5 (exit 0)
+[2026-11-29 13:57:58] START score_C5
+[2026-11-29 15:01:33] END   score_C5 (exit 0)
+[2026-11-29 15:01:33] START select_final
+[2026-11-29 15:01:37] END   select_final (exit 1)
+[2026-11-29 15:01:37] no round-2 candidate beat C3 @ w=2 -> Stage 5 keeps C3 @ w=2
+[2026-11-29 15:01:37] previous Stage 5 results archived to outputs/stage5/v2_models/
+[2026-11-29 15:01:37] START stage5_final
+[2026-11-29 21:23:39] END   stage5_final (exit 0)
+[2026-11-29 21:23:39] === ROUND 2 + FINAL STAGE 5 DONE ===
+[2026-11-29 21:38:15] WARNING git commit/push failed
