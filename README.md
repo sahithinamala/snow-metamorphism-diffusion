@@ -278,11 +278,11 @@ Scripts add the project root to `sys.path` themselves, so run them from the proj
 | 2 Baseline | 3D U-Net: cube now → same snow 24 h later | **done** |
 | 3 Diffusion | unconditional DDPM: noise, ε/v-prediction, loss, sampling | **done**: run 1 (ε) failed, diagnosed; run 2 (v) generates realistic snow (§9.6) |
 | 4 Conditioning | + initial structure, temperature, gradient, Δt | **done**, then **improved** by an automated loop (§10.6–10.7) |
-| 5 Research | hold out −8 °C, compare diffusion vs U-Net vs physics vs real | **done**: v1 (§11.4) and improved (§11.5) |
+| 5 Research | hold out −8 °C, compare diffusion vs U-Net vs physics vs real | **done**: v1 (§11.4), improved (§11.5), final with ensembles (§11.6) |
 
 ---
 
-### Status snapshot (2026-11-28, 18:20 UTC): all stages complete
+### Status snapshot (2026-11-29, 21:40 UTC): all stages complete
 | item | state |
 |---|---|
 | downloads | **all 20 complete** (139 GB unzipped) |
@@ -293,6 +293,8 @@ Scripts add the project root to `sys.path` themselves, so run them from the proj
 | Stage 5 evaluation (v1 models) | **done** (§11.4), archived in `outputs/stage5/v1_models/` |
 | Stage 4 improvement loop | **done**: round 1 winner = C3 with guidance 2 (§10.7) |
 | Stage 5 with improved models | **done** (§11.5) |
+| Improvement round 2 | **done**: no candidate beat C3 @ w = 2; near miss C4 + schedule (§10.8) |
+| Final Stage 5 with ensemble forecasts | **done** (§11.6) |
 
 ---
 
@@ -846,6 +848,39 @@ Here C1 = FiLM + v2 features + CFG training, and C3 = C1 + long-horizon oversamp
 - **U-Net:** v2 (FiLM + v2 features) reaches a validation BCE of **0.1616**, against 0.1658 for v1 at the same
   10k steps, so v2 is used in Stage 5.
 
+### 10.8 Improvement round 2 (`run_improve2.sh`, tmux session `snow2`)
+Same rules as round 1: everything is judged on **validation only** (`05_score.py`). A candidate must beat the
+current best, **C3 @ w = 2** (composite −0.113), on all three counts: composite ≥ base + 0.005, consistency ≥ base,
+and 96 h IoU gain ≥ base (`06_select.py`). The rules were fixed before any run.
+
+| # | idea | how |
+|---|---|---|
+| 2 | per-horizon guidance | `08_tune_guidance.py` tunes w separately for each Δt → schedule `{4h: 2, 12h: 2, 24h: 3, 48h: 2, 96h: 1}` |
+| 3 | longer training | C4 = C3 warm-started for +30k steps (`diffusion_v2_long60k`, val loss 0.0218) |
+| 1 | wider context | C5 = C4's parent + a 128³ neighbourhood channel (2× downsampled, `07_add_context.py`), +30k steps (`diffusion_v2_ctx`, val loss 0.0219) |
+
+**Validation table (sorted by composite):**
+
+| candidate | guidance | composite ↑ | IoU gain | 96 h IoU gain | SSA err | change recall | consistency |
+|---|---|---|---|---|---|---|---|
+| C4 | schedule | **−0.100** | +0.025 | +0.027 ✗ | **0.094** | 0.39 | 4/4 |
+| C5 | schedule | −0.111 | +0.023 | +0.021 | 0.102 | 0.39 | 4/4 |
+| **C3 (base)** | 2 | −0.113 | +0.023 | +0.031 | 0.105 | 0.35 | 4/4 |
+| C4 | 2 | −0.118 | +0.030 | **+0.050** | 0.115 | 0.38 | 4/4 |
+| C3 | schedule | −0.124 | +0.016 | +0.012 | 0.108 | 0.37 | 3/4 |
+| C3 | 1 | −0.150 | −0.005 | +0.002 | 0.113 | 0.42 | 3/4 |
+| C5 | 2 | −0.152 | +0.029 | +0.045 | 0.148 | 0.39 | 2/4 |
+
+**Decision: no candidate passed, so Stage 5 keeps C3 @ w = 2.**
+- **Near miss:** C4 with the schedule has the best composite (+0.012 over base) and SSA error, but its 96 h IoU gain
+  (0.027) is below the base's (0.031). The pre-set rule rejects it. Changing the rule after seeing the numbers
+  would be tuning on the result, so it was not changed.
+- **Longer training helps a little.** C4 beats C3 at both w = 2 and with the schedule, on IoU gain and change recall.
+- **The schedule alone does not help C3** (−0.124). It only paid off on top of the longer-trained C4.
+- **Wider context gave no benefit** (C5 ≤ C4 everywhere, and at w = 2 it breaks two consistency checks). The 64³
+  cube with a coarse 128³ halo does not hold the information the model is missing.
+- These differences are small (96 cubes in total), so they are within noise of each other.
+
 ---
 
 ## 11. Stage 5: Research experiments
@@ -944,7 +979,7 @@ The ice-fraction error at 96 h is: copy 0.052, physics 0.052, U-Net **0.128**, d
   0.078 held-out, 0.107 in-dist), so −8 °C, between the trained −3 and −17 °C, is handled fine.
 - Figures: `metrics_vs_dt.png`, `ssa_trajectories.png`, `examples_<exp>.png`.
 
-### 11.5 Findings: improved models (`outputs/stage5/`, models in `models_used.json`)
+### 11.5 Findings: improved models (`outputs/stage5/v2_models/`)
 **Models used:** diffusion = C3 (`diffusion_v2_long`) with guidance w = 2, 2 samples per held-out cube; U-Net = v2.
 The held-out set has 640 cubes: all t = 0 cubes plus 12 random start times per (experiment, Δt). It differs
 slightly from v1's 720, so the copy scores move by about 0.004.
@@ -995,6 +1030,56 @@ whose predicted snow stays physically realistic (SSA, ice amount) up to 96 h on 
 - It's weaker on unseen *combinations* of conditions (§10.6), though guidance training fixed the tested cases.
 - It still recovers only about 40% of the truly changed voxels.
 - Each result is a single run, with no repeated seeds.
+
+---
+
+### 11.6 Final Stage 5: with ensemble forecasts (`outputs/stage5/`; previous run in `v2_models/`)
+**Models:** the same as §11.5 (round 2 kept C3 @ w = 2; U-Net v2). New: **4 diffusion samples per held-out cube**.
+- `diffusion` = the first sample (a single forecast, as before)
+- `diffusion_ens` = majority vote of the 4 samples (ice if > 2 of 4 say ice)
+- the share of samples saying "ice" is used as a **probability**, compared with the U-Net's probability via the
+  Brier score and a reliability curve (`calibration.png`, `calibration.json`)
+
+The held-out set is 560 cubes (all t = 0 cubes + 8 random start times per (experiment, Δt)). The ensemble is
+held-out only, so its in-distribution row is empty.
+
+**Held-out (−8 °C):**
+
+| method | ice IoU ↑ | change recall ↑ | ice-frac error ↓ | SSA ratio | SSA error ↓ |
+|---|---|---|---|---|---|
+| copy | 0.607 | 0 | 0.024 | 1.06 | 0.095 |
+| physics | 0.598 | 0.11 | 0.024 | 0.97 | 0.106 |
+| U-Net | **0.633** | **0.50** | 0.053 | 1.10 | 0.173 |
+| **diffusion** (1 sample) | 0.630 | 0.41 | **0.027** | **1.04** | **0.081** |
+| diffusion ensemble (4) | 0.632 | 0.40 | 0.043 | 1.23 | 0.236 |
+
+**IoU by horizon:**
+
+| Δt | copy | physics | U-Net | diffusion | diffusion ens |
+|---|---|---|---|---|---|
+| 4 h | 0.889 | 0.879 | 0.896 | 0.898 | **0.908** |
+| 12 h | 0.749 | 0.736 | **0.803** | 0.786 | 0.800 |
+| 24 h | 0.603 | 0.591 | **0.674** | 0.645 | 0.655 |
+| 48 h | 0.471 | 0.459 | **0.493** | 0.482 | 0.486 |
+| 96 h | 0.323 | 0.325 | 0.298 | **0.337** | 0.310 |
+
+**SSA ratio at 96 h:** diffusion 1.09, U-Net 1.54, ensemble 1.70, physics 0.99 (truth = 1).
+
+**Probability quality:** Brier score U-Net **0.067**, diffusion ensemble 0.085. The ensemble's reliability
+(predicted share → observed ice): 0/4 → 0.05, 1/4 → 0.28, 2/4 → 0.39, 3/4 → 0.53, 4/4 → 0.91. It is roughly
+calibrated but over-confident at 3/4, and 4 samples only give 5 probability levels.
+
+**Conclusions**
+1. **§11.5 is reproduced** on a new random set of cubes. Single-sample diffusion: IoU 0.630 (U-Net 0.633, a tie),
+   best of all at 96 h, and the lowest SSA error (0.081 vs 0.173) and ice error of the learned models.
+2. **Majority voting sharpens accuracy but destroys realism.** The vote raises IoU a little at short horizons
+   (4 h: 0.908, the best), but it averages away thin ice features, so it loses ice (error 0.027 → 0.043) and makes
+   the surface too large (SSA ratio 1.70 at 96 h). The same effect makes the U-Net unrealistic. **For realistic
+   snow, use individual samples, not their average.**
+3. **The U-Net gives better probabilities** (Brier 0.067 vs 0.085). Four samples are too few for a smooth
+   probability; more samples would help but cost about 1.5 h per extra sample here.
+4. **No change to the overall verdict:** the diffusion model ties the U-Net on voxel accuracy, wins at 96 h, and is
+   the only learned model whose snow stays physically realistic.
 
 ---
 
