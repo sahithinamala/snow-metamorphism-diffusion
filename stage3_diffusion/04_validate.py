@@ -57,7 +57,10 @@ if gen_file.exists():
     print(f"loaded {len(gen)} generated cubes")
 else:
     ck = torch.load(run / "last.pt", map_location="cuda")
-    model = DenoiserUNet3D().cuda().eval(); model.load_state_dict(ck["ema"])
+    a = ck["args"]
+    model = DenoiserUNet3D(ch=tuple(int(c) for c in a.get("ch", "32,64,128,128").split(",")),
+                           film=a.get("film", False)).cuda().eval()
+    model.load_state_dict(ck["ema"])
     diff = Diffusion(pred=ck["args"].get("pred", "eps"))
     torch.manual_seed(2024)
     gen = []

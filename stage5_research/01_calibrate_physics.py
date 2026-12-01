@@ -22,22 +22,24 @@ import matplotlib.pyplot as plt
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from snowlib.dataset import Experiment
+from snowlib.splits import is_heldout, parse
 from snowlib.metrics import surface_per_ice_voxel
 from snowlib.physics import ArrheniusRate, coarsen
 from snowlib.torch_data import CondPairs
 
 p = argparse.ArgumentParser()
-p.add_argument("--holdout", type=int, default=-8)
+p.add_argument("--holdout", default="-8", help="held-out split (snowlib/splits.py)")
+p.add_argument("--out", default=None, help="default: outputs/stage5")
 p.add_argument("--per_k", type=int, default=24)
 args = p.parse_args()
-out = ROOT / "outputs/stage5"
+out = Path(args.out) if args.out else ROOT / "outputs/stage5"
 out.mkdir(parents=True, exist_ok=True)
 SIGMAS = np.array([0, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0])
 
 rows = []
 for shard in sorted((ROOT / "outputs/stage4/pairs").glob("*.npz")):
     exp = Experiment.from_name(shard.stem)
-    if exp.mean_temp_C == args.holdout:
+    if is_heldout(shard.stem, args.holdout):
         continue
     ds = CondPairs([shard], "train")
     rng = np.random.default_rng(0)
@@ -76,9 +78,10 @@ print(f"Arrhenius fit (+ fresh DF):  ln D = {law5.coef[0]:.2f} - {law5.coef[1]:.
 # separated from temperature, and an unhelpful extra parameter would only add extrapolation risk at -8 °C
 law = law5 if rms(law5, True) < rms(law4, True) - 0.05 else law4
 print(f"-> used in Stage 5: {'with' if law is law5 else 'WITHOUT'} the fresh-DF term")
+T_HO = parse(args.holdout)[1] if parse(args.holdout)[0] == "T" else -8
 for g in (0, 10, 40, 100):
-    print(f"  predicted D at {args.holdout} °C, {g:3d} K/m: DF (s0 0.45) {law(args.holdout, g, 0.45, 1):.4f}"
-          f"   RG (s0 0.22) {law(args.holdout, g, 0.22, 0):.4f}")
+    print(f"  predicted D at {T_HO} °C, {g:3d} K/m: DF (s0 0.45) {law(T_HO, g, 0.45, 1):.4f}"
+          f"   RG (s0 0.22) {law(T_HO, g, 0.22, 0):.4f}")
 json.dump({"holdout": args.holdout, "coef": law.coef.tolist(),
            "terms": ["1", "-1/T", "grad", "ln s0"] + (["fresh"] if law is law5 else []),
            "coef_with_fresh": law5.coef.tolist(), "rms_with_fresh": rms(law5, True), "rms_without_fresh": rms(law4, True), "coef_without_s0": law3.coef.tolist(), "experiments": rows},
@@ -95,7 +98,8 @@ for r in rows:
 tt = np.linspace(-18, -2, 50)
 for g in (0, 100):
     ax[1].plot(1000 / (tt + 273.15), [np.log(law3(t, g)) for t in tt], "--", label=f"fit (T, grad), grad {g} K/m")
-ax[1].axvline(1000 / (args.holdout + 273.15), color="r", lw=0.8, label=f"held out ({args.holdout} °C)")
+if parse(args.holdout)[0] == "T":
+    ax[1].axvline(1000 / (T_HO + 273.15), color="r", lw=0.8, label=f"held out ({T_HO} °C)")
 ax[1].set_xlabel("1000 / T (K⁻¹)  ← warmer"); ax[1].set_ylabel("ln D"); ax[1].legend(fontsize=8)
 ax[1].set_title("Arrhenius law for the coarsening rate (dot size ∝ gradient)", fontsize=10)
 fig.tight_layout(); fig.savefig(out / "physics_calibration.png", dpi=110)

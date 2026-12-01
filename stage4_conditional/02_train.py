@@ -30,7 +30,7 @@ from torch.utils.data import DataLoader
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from snowlib.dataset import Experiment
+from snowlib.splits import is_heldout, tag
 from snowlib.diffusion import Diffusion, to_signed
 from snowlib.conditional import build_model, cond_features, ctx_signed
 from snowlib.models import n_params
@@ -38,7 +38,7 @@ from snowlib.torch_data import CondPairs
 
 p = argparse.ArgumentParser()
 p.add_argument("--kind", choices=["diffusion", "unet"], required=True)
-p.add_argument("--holdout", type=int, default=-8, help="mean temperature (°C) whose experiments are left out")
+p.add_argument("--holdout", default="-8", help="held-out split (snowlib/splits.py): a temperature like -8, or grad:40, type:FC")
 p.add_argument("--steps", type=int, default=None, help="default: 30000 diffusion, 10000 unet")
 p.add_argument("--batch", type=int, default=16)
 p.add_argument("--lr", type=float, default=None, help="default: 2e-4 diffusion, 1e-3 unet")
@@ -62,11 +62,11 @@ ch = tuple(int(c) for c in args.ch.split(","))
 
 shard_dir = ROOT / "outputs/stage4/pairs"
 shards = sorted(shard_dir.glob("*.npz"))
-train_shards = [s for s in shards if Experiment.from_name(s.stem).mean_temp_C != args.holdout]
+train_shards = [s for s in shards if not is_heldout(s.stem, args.holdout)]
 held = [s.stem for s in shards if s not in train_shards]
 print(f"training experiments ({len(train_shards)}): {[s.stem for s in train_shards]}")
 print(f"held out ({len(held)}): {held}")
-run = ROOT / "outputs/stage4" / (args.run_name or f"{args.kind}_holdout{args.holdout}")
+run = ROOT / "outputs/stage4" / (args.run_name or f"{args.kind}_holdout{tag(args.holdout)}")
 run.mkdir(parents=True, exist_ok=True)
 json.dump({**vars(args), "train_experiments": [s.stem for s in train_shards], "held_out": held},
           open(run / "args.json", "w"), indent=1)
@@ -90,12 +90,21 @@ if args.init_from:
     parent = torch.load(args.init_from, map_location="cuda")
     own = model.state_dict()
     for key, val in parent["ema"].items():                   # start from the parent's (smoother) EMA weights
+        if key not in own:
+            print(f"  warm start: {key} not in this model, skipped"); continue
         if own[key].shape == val.shape:
             own[key] = val
-        else:                                                 # first conv with a new input channel
-            own[key] = torch.zeros_like(own[key])
+        elif own[key].dim() == val.dim() and own[key].shape[0] == val.shape[0] and own[key].shape[2:] == val.shape[2:]:
+            own[key] = torch.zeros_like(own[key])             # first conv with a new input channel
             own[key][:, :val.shape[1]] = val
             print(f"  warm start: {key} {tuple(val.shape)} -> {tuple(own[key].shape)} (new channel = 0)")
+        else:
+            print(f"  warm start: {key} shape {tuple(val.shape)} != {tuple(own[key].shape)}, kept random init")
+    if model.c_mlp is not None and not any(k.startswith("c_mlp") for k in parent["ema"]):
+        # parent had no conditions (Stage 3 unconditional prior): new condition branch starts at exactly zero,
+        # so at step 0 the model = the parent
+        own["c_mlp.2.weight"].zero_(); own["c_mlp.2.bias"].zero_()
+        print("  warm start: parent is unconditional -> condition branch initialised to output 0")
     model.load_state_dict(own)
     print(f"warm start from {args.init_from} (step {parent['step']})")
 ema = copy.deepcopy(model).eval().requires_grad_(False)

@@ -1,0 +1,22 @@
+[2026-11-30 20:18:57] === next steps started ===
+[2026-11-30 20:18:57] START rollout
+[2026-11-30 20:18:57] START physics_grad40
+[2026-11-30 20:18:57] START train_stage3_v2
+[2026-11-30 20:25:37] END   physics_grad40 (exit 0)
+[2026-11-30 20:25:37] START train_diffusion_grad40
+[2026-11-30 20:25:37] START train_unet_grad40
+[2026-11-30 22:40:05] END   train_unet_grad40 (exit 0)
+[2026-12-01 02:01:49] END   train_diffusion_grad40 (exit 0)
+[2026-12-01 02:01:49] START stage5_grad40
+[2026-12-01 03:28:30] END   train_stage3_v2 (exit 0)
+[2026-12-01 03:28:30] START validate_stage3_v2
+[2026-12-01 03:28:30] START train_s3init
+[2026-12-01 06:30:26] END   validate_stage3_v2 (exit 0)
+[2026-12-01 07:47:26] END   rollout (exit 0)
+[2026-12-01 08:47:35] END   train_s3init (exit 0)
+[2026-12-01 08:47:35] START score_s3init
+[2026-12-01 09:55:55] END   score_s3init (exit 0)
+[2026-12-01 09:55:55] START select_s3init
+[2026-12-01 09:55:56] END   select_s3init (exit 1)
+[2026-12-01 10:01:36] END   stage5_grad40 (exit 0)
+[2026-12-01 10:01:36] === NEXT STEPS DONE ===

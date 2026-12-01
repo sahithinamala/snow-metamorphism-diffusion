@@ -1,0 +1,40 @@
+{
+ "kind": "unet",
+ "holdout": "grad:40",
+ "steps": 10000,
+ "batch": 16,
+ "lr": 0.001,
+ "eval_every": 1000,
+ "ch": "32,64,128,256",
+ "film": true,
+ "cond_v": 2,
+ "cfg_drop": 0.0,
+ "oversample_long": false,
+ "context": false,
+ "init_from": null,
+ "run_name": "unet_v2_grad40",
+ "train_experiments": [
+  "DF_light_grad_100_3",
+  "DF_light_grad_10_3",
+  "DF_light_iso_3",
+  "DF_light_iso_8",
+  "DH_light_iso_3",
+  "FC_light_iso_3",
+  "RG_dense_grad_100_3",
+  "RG_dense_grad_10_3",
+  "RG_light_grad_100_17",
+  "RG_light_grad_100_3",
+  "RG_light_grad_100_8",
+  "RG_light_grad_10_17",
+  "RG_light_grad_10_3",
+  "RG_light_grad_10_8",
+  "RG_light_iso_3"
+ ],
+ "held_out": [
+  "DF_light_grad_40_3",
+  "RG_dense_grad_40_3",
+  "RG_light_grad_40_17",
+  "RG_light_grad_40_3",
+  "RG_light_grad_40_8"
+ ]
+}

@@ -13,3 +13,4 @@ outputs/**/generated_*.npy
 # personal explainer (kid-friendly guide) - kept local, never pushed
 docs/
 outputs/stage4/pairs_ctx/
+outputs/stage3/cubes_*.npz

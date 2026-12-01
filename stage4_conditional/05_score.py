@@ -28,6 +28,7 @@ sys.path.insert(0, str(ROOT))
 from snowlib.conditional import CondDiffusion
 from snowlib.dataset import Experiment
 from snowlib.metrics import surface_per_ice_voxel
+from snowlib.splits import is_heldout
 from snowlib.torch_data import CondPairs
 
 p = argparse.ArgumentParser()
@@ -46,7 +47,7 @@ ck_args = torch.load(ckpt, map_location="cpu")["args"]
 holdout = ck_args["holdout"]
 ctx_dir = ROOT / "outputs/stage4/pairs_ctx" if ck_args.get("context") else None
 shards = [s for s in sorted((ROOT / "outputs/stage4/pairs").glob("*.npz"))
-          if Experiment.from_name(s.stem).mean_temp_C != holdout]
+          if not is_heldout(s.stem, holdout)]
 val = CondPairs(shards, "val", ctx_dir=ctx_dir)
 rng = np.random.default_rng(0)
 KS = [1, 6, 24]

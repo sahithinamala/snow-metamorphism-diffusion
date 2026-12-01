@@ -47,6 +47,8 @@ p.add_argument("--eval_every", type=int, default=1000)
 p.add_argument("--pred", choices=["eps", "v"], default="v",
                help="what the network predicts: the noise (eps, original DDPM) or v (stable at all noise levels)")
 p.add_argument("--out", default=None, help="default: outputs/stage3/ddpm_uncond_<pred>")
+p.add_argument("--ch", default="32,64,128,128", help="channels per level (Stage 3 v2 / Stage 4 use 32,64,128,256)")
+p.add_argument("--film", action="store_true", help="FiLM blocks, as in the Stage 4 v2 models (lets them warm-start from this one)")
 args = p.parse_args()
 
 torch.manual_seed(0)
@@ -56,7 +58,7 @@ dl = DataLoader(train_ds, args.batch, shuffle=True, num_workers=8, drop_last=Tru
 print(f"train {len(train_ds)} real cubes, val {len(val_ds)}")
 
 diff = Diffusion(T=1000, schedule="cosine", pred=args.pred)
-model = DenoiserUNet3D().cuda()
+model = DenoiserUNet3D(ch=tuple(int(c) for c in args.ch.split(",")), film=args.film).cuda()
 ema = copy.deepcopy(model).eval().requires_grad_(False)
 print(f"denoiser: {n_params(model) / 1e6:.2f} M parameters")
 opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=0.0)

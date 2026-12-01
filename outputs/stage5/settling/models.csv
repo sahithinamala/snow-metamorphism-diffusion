@@ -1,0 +1,27 @@
+drivers,n,loo_rmse_pct
+is_DF,1,7.055907404344963
+is_DF + density_start,2,7.057117429002101
+is_DF + ssa_start,2,7.068072350394074
+is_DF + inv_T,2,7.077939117275096
+is_DF + ssa_start + inv_T,3,7.08405185125696
+is_DF + density_start + inv_T,3,7.089306967698075
+ssa_start + inv_T,2,7.104383332722645
+ssa_start,1,7.165173498039191
+is_DF + density_start + ssa_start,3,7.205637246931977
+density_start + ssa_start + inv_T,3,7.2141122502224375
+density_start + ssa_start,2,7.303598438309817
+ssa_start + gradient,2,7.522086397167516
+density_start + ssa_start + gradient,3,7.586170594922572
+density_start + inv_T,2,7.588763689855714
+is_DF + gradient,2,7.5929264338534646
+is_DF + density_start + gradient,3,7.610328445853168
+ssa_start + inv_T + gradient,3,7.637264516733121
+is_DF + ssa_start + gradient,3,7.662847645731232
+density_start,1,7.693550925393805
+is_DF + inv_T + gradient,3,7.712852739621204
+density_start + gradient,2,8.13883897942582
+density_start + inv_T + gradient,3,8.22354620676149
+inv_T,1,9.318695159759468
+gradient,1,9.349081157665786
+inv_T + gradient,2,9.351691688161306
+(none: predict the mean),0,9.407464206162244

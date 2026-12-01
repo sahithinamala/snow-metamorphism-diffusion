@@ -1,0 +1,57 @@
+{
+ "diffusion_run": "outputs/stage4/diffusion_v2_long",
+ "candidate": "C3",
+ "label": "2.0",
+ "guidance": 2.0,
+ "baseline": "C3:2.0",
+ "improved": false,
+ "unet_run": "/lambda/nfs/us-west-3-fs/sahithi/_exp/code/outputs/stage4/unet_v2",
+ "unet_val_bce": {
+  "/lambda/nfs/us-west-3-fs/sahithi/_exp/code/outputs/stage4/unet_holdout-8": 0.1657833512872457,
+  "/lambda/nfs/us-west-3-fs/sahithi/_exp/code/outputs/stage4/unet_v2": 0.1616080682724714
+ },
+ "table": [
+  {
+   "candidate": "C3",
+   "run": "outputs/stage4/diffusion_v2_long",
+   "label": "2.0",
+   "guidance": "2.0",
+   "composite": -0.11296549895950116,
+   "iou_gain": 0.022638483859582007,
+   "iou_gain_96h": 0.03131907974278461,
+   "ssa_err": 0.1053124652435013,
+   "ice_frac_err": 0.030291517575581867,
+   "change_recall": 0.34916351415935676,
+   "consistency": 4,
+   "better_than_base": false
+  },
+  {
+   "candidate": "S",
+   "run": "outputs/stage4/diffusion_v2_s3init",
+   "label": "2.0",
+   "guidance": "2.0",
+   "composite": -0.13755387461675356,
+   "iou_gain": 0.025502212357973276,
+   "iou_gain_96h": 0.03936007314073298,
+   "ssa_err": 0.13199169583855738,
+   "ice_frac_err": 0.031064391136169434,
+   "change_recall": 0.39540724660935767,
+   "consistency": 4,
+   "better_than_base": false
+  },
+  {
+   "candidate": "C3",
+   "run": "outputs/stage4/diffusion_v2_long",
+   "label": "1.0",
+   "guidance": "1.0",
+   "composite": -0.15040357483488656,
+   "iou_gain": -0.005017963649619398,
+   "iou_gain_96h": 0.0016394008055819979,
+   "ssa_err": 0.1133948446599986,
+   "ice_frac_err": 0.031990766525268555,
+   "change_recall": 0.4228840686749577,
+   "consistency": 3,
+   "better_than_base": false
+  }
+ ]
+}

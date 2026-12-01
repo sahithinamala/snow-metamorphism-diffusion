@@ -1,0 +1,38 @@
+  generated 32/512
+  generated 64/512
+  generated 96/512
+  generated 128/512
+  generated 160/512
+  generated 192/512
+  generated 224/512
+  generated 256/512
+  generated 288/512
+  generated 320/512
+  generated 352/512
+  generated 384/512
+  generated 416/512
+  generated 448/512
+  generated 480/512
+  generated 512/512
+
+scalar descriptors        real mean±sd        generated mean±sd     KS stat   p-value
+  ice_fraction          0.249 ±  0.131       0.212 ±  0.069    0.268   1.6e-16
+  surface_per_ice       0.226 ±  0.081       0.227 ±  0.046    0.158   5.2e-06
+  ice_pieces            4.783 ±  2.367       6.174 ±  2.259    0.248   3.1e-14
+  euler_number          3.504 ±  4.534       5.670 ±  2.659    0.236   6e-13
+
+mean chord lengths (voxels)   real / generated
+  ice_z      15.61 /  15.03   KS D 0.037
+  ice_y      16.21 /  15.96   KS D 0.024
+  ice_x      16.12 /  15.76   KS D 0.029
+  air_z      17.36 /  19.51   KS D 0.082
+  air_y      17.63 /  20.11   KS D 0.087
+  air_x      17.75 /  19.98   KS D 0.085
+
+real-vs-fake classifier on 256 unseen cubes: accuracy 0.590, AUC 0.653  (0.5 = indistinguishable)
+
+memorisation: best IoU with training cubes (generated vs real unseen; a copy would be ~1)
+  all 82667 training cubes, no shift: gen 0.362 (max 0.575)   real 0.402 (max 0.796)
+  1000 training cubes, any 3D shift:   gen 0.359 (max 0.550)   real 0.394 (max 0.700)
+
+saved to outputs/stage3/ddpm_v2_all/validation

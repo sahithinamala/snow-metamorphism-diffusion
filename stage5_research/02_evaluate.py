@@ -39,9 +39,11 @@ from snowlib.metrics import surface_per_ice_voxel
 from snowlib.conditional import CondDiffusion, CondUNet
 from snowlib.physics import ArrheniusRate, coarsen, sigma_for
 from snowlib.torch_data import CondPairs
+from snowlib.splits import is_heldout, label, tag
 
 p = argparse.ArgumentParser()
-p.add_argument("--holdout", type=int, default=-8)
+p.add_argument("--holdout", default="-8", help="held-out split (snowlib/splits.py)")
+p.add_argument("--physics", default=None, help="physics calibration json (default outputs/stage5/physics_calibration.json)")
 p.add_argument("--per_k_heldout", type=int, default=16, help="random cubes per (experiment, Δt), besides the t=0 cubes")
 p.add_argument("--per_k_indist", type=int, default=6)
 p.add_argument("--n_ens", type=int, default=4, help="diffusion samples per held-out cube")
@@ -60,14 +62,14 @@ best_file = Path(args.best) if args.best else next(
     (f for f in (ROOT / "outputs/stage4/improve2/best.json", ROOT / "outputs/stage4/improve/best.json") if f.exists()),
     ROOT / "outputs/stage4/improve/best.json")
 best = json.load(open(best_file)) if best_file.exists() else {}
-d_run = Path(args.diffusion_run or best.get("diffusion_run") or ROOT / f"outputs/stage4/diffusion_holdout{args.holdout}")
-u_run = Path(args.unet_run or best.get("unet_run") or ROOT / f"outputs/stage4/unet_holdout{args.holdout}")
+d_run = Path(args.diffusion_run or best.get("diffusion_run") or ROOT / f"outputs/stage4/diffusion_holdout{tag(args.holdout)}")
+u_run = Path(args.unet_run or best.get("unet_run") or ROOT / f"outputs/stage4/unet_holdout{tag(args.holdout)}")
 guidance = args.guidance if args.guidance is not None else best.get("guidance", 1.0)
 rng = np.random.default_rng(0)
 
 # ---------------------------------------------------------------- models
 law = ArrheniusRate()
-_cal = json.load(open(ROOT / "outputs/stage5/physics_calibration.json"))
+_cal = json.load(open(args.physics or ROOT / "outputs/stage5/physics_calibration.json"))
 law.coef = np.array(_cal["coef"])
 law.has_s0, law.has_fresh = True, "fresh" in _cal.get("terms", [])
 unet = CondUNet(u_run / "best.pt")
@@ -83,7 +85,7 @@ brier = {m: [] for m in calib}
 
 # ---------------------------------------------------------------- test cubes
 shards = sorted((ROOT / "outputs/stage4/pairs").glob("*.npz"))
-held = [s for s in shards if Experiment.from_name(s.stem).mean_temp_C == args.holdout]
+held = [s for s in shards if is_heldout(s.stem, args.holdout)]
 train = [s for s in shards if s not in held]
 print("held-out experiments:", [s.stem for s in held])
 
@@ -171,7 +173,7 @@ if brier["diffusion_ens"]:
         ax.plot(centres[ok], (calib[m][1] / np.maximum(calib[m][0], 1))[ok], "o-", label=f"{m} (Brier {cal[m]['brier']:.4f})")
     ax.plot([0, 1], [0, 1], "k--", lw=0.8, label="perfectly calibrated")
     ax.set_xlabel("forecast probability of ice"); ax.set_ylabel("observed frequency of ice"); ax.legend(fontsize=8)
-    ax.set_title("calibration on held-out −8 °C cubes", fontsize=10)
+    ax.set_title(f"calibration on held-out cubes ({label(args.holdout)})", fontsize=10)
     fig.tight_layout(); fig.savefig(out / "calibration.png", dpi=110); plt.close(fig)
 
 # ---------------------------------------------------------------- metrics vs Δt (held-out)
@@ -187,7 +189,7 @@ for j, (col, lab) in enumerate([("ice_iou", "ice IoU ↑"), ("change_recall", "c
     ax[j].set_xlabel("prediction horizon Δt (h)"); ax[j].set_title(lab, fontsize=10); ax[j].set_xscale("log")
     ax[j].set_xticks([4, 12, 24, 48, 96], ["4", "12", "24", "48", "96"])
 ax[0].legend()
-fig.suptitle(f"held-out experiments at {args.holdout} °C (never seen in training)", fontsize=11)
+fig.suptitle(f"held-out experiments, {label(args.holdout)} (never seen in training)", fontsize=11)
 fig.tight_layout(); fig.savefig(out / "metrics_vs_dt.png", dpi=110); plt.close(fig)
 
 # ---------------------------------------------------------------- SSA trajectory from t = 0
@@ -204,7 +206,7 @@ for j, nm in enumerate(names):
         ax[0, j].plot([0] + list(g.index), [start] + list(g.values), "o--", label=mth)
     ax[0, j].set_title(nm, fontsize=10); ax[0, j].set_xlabel("hours after first scan")
 ax[0, 0].set_ylabel("surface per ice voxel (∝ SSA)"); ax[0, 0].legend(fontsize=8)
-fig.suptitle("predicting the SSA decay of unseen −8 °C snow from its first scan", fontsize=11)
+fig.suptitle(f"predicting the SSA decay of unseen snow ({label(args.holdout)}) from its first scan", fontsize=11)
 fig.tight_layout(); fig.savefig(out / "ssa_trajectories.png", dpi=110); plt.close(fig)
 
 # ---------------------------------------------------------------- example slices

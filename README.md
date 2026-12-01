@@ -212,19 +212,24 @@ snowlib/                       shared library, used by every stage
   diffusion.py                 cosine/linear schedules, Diffusion: q_sample, loss (ε or v), to_x0_eps,
                                sample (DDPM, 1000 steps), sample_fast (DDIM, e.g. 100 steps)
   physics.py                   physics baseline: coarsen() (blur + volume-preserving threshold), ArrheniusRate
+  conditional.py               condition features (v1/v2), CondDiffusion sampler with classifier-free guidance, CondUNet
+  splits.py                    held-out split specs: "-8" (temperature), "grad:40" (gradient), "type:FC" (snow type)
 stage1_explore/                00_download, 01_inspect, 02_visualize, 03_metrics, 04_render3d, 05_compare
 stage2_baseline/               01_alignment, 02_make_patches, 03_train, 04_evaluate
-stage3_diffusion/              01_forward_diffusion, 02_train_ddpm, 03_sample, 04_validate
+stage3_diffusion/              01_forward_diffusion, 02_train_ddpm, 03_sample, 04_validate, 05_make_multi_cubes (v2 data)
 stage4_conditional/            01_make_pairs, 02_train (--kind diffusion | unet), 03_demo
-stage5_research/               01_calibrate_physics, 02_evaluate
+stage5_research/               01_calibrate_physics, 02_evaluate, 03_rollout, 04_settling
 run_pipeline.sh                unattended Stage 3 validation -> data -> Stage 4 -> Stage 5 (tmux, §13a)
 run_stage1_all.sh              Stage 1 on all experiments + comparison (tmux)
+run_improve.sh, run_improve2.sh  Stage 4 improvement rounds 1 and 2 (§10.7, §10.8)
+run_next.sh                    follow-up run: Stage 3 v2, warm start, 40 K/m split, rollouts (§13a)
 outputs/
   stage1/<exp>/                Stage 1 figures + metrics.csv
   stage2/<exp>/                z_shifts.npz, alignment_check.png, patches_k6_n64.npz, run_k6/ (model, curves, eval)
-  stage3/                      forward_process.png, ddpm_uncond_eps/ (run 1), ddpm_uncond_v/ (run 2)
+  stage3/                      forward_process.png, ddpm_uncond_eps/ (run 1), ddpm_uncond_v/ (run 2), ddpm_v2_all/ (v2)
   stage4/                      alignment/<exp>.npz, pairs/<exp>.npz, diffusion_holdout-8/, unet_holdout-8/
-  stage5/                      physics_calibration.*, per_cube.csv, summary.csv, figures
+  stage5/                      physics_calibration.*, per_cube.csv, summary.csv, figures; rollout/ (§11.8), settling/ (§11.9)
+  stage5_grad40/               the 40 K/m held-out split (§11.7)
   stage1/_comparison/          cross-experiment comparison (§7.4)
   pipeline/                    pipeline.log + one log per pipeline step
   download_logs/               one log per downloaded experiment
@@ -276,9 +281,9 @@ Scripts add the project root to `sys.path` themselves, so run them from the proj
 |---|---|---|
 | 1 Understand | download, open, visualise, quantify change every 4 h | **done** for DF_light_grad_10_3; **running on all 20** + cross-experiment comparison (§7.4) |
 | 2 Baseline | 3D U-Net: cube now → same snow 24 h later | **done** |
-| 3 Diffusion | unconditional DDPM: noise, ε/v-prediction, loss, sampling | **done**: run 1 (ε) failed, diagnosed; run 2 (v) generates realistic snow (§9.6) |
-| 4 Conditioning | + initial structure, temperature, gradient, Δt | **done**, then **improved** by an automated loop (§10.6–10.7) |
-| 5 Research | hold out −8 °C, compare diffusion vs U-Net vs physics vs real | **done**: v1 (§11.4), improved (§11.5), final with ensembles (§11.6) |
+| 3 Diffusion | unconditional DDPM: noise, ε/v-prediction, loss, sampling | **done**: run 1 (ε) failed, diagnosed; run 2 (v) generates realistic snow (§9.6); v2 on all training experiments (§9.8) |
+| 4 Conditioning | + initial structure, temperature, gradient, Δt | **done**, then **improved** by an automated loop (§10.6–10.8); warm start from Stage 3 v2 tried, not better (§10.9) |
+| 5 Research | hold out −8 °C, compare diffusion vs U-Net vs physics vs real | **done**: v1 (§11.4), improved (§11.5), final with ensembles (§11.6); second held-out split 40 K/m (§11.7), rollout vs direct (§11.8), settling drivers (§11.9) |
 
 ---
 
@@ -295,6 +300,15 @@ Scripts add the project root to `sys.path` themselves, so run them from the proj
 | Stage 5 with improved models | **done** (§11.5) |
 | Improvement round 2 | **done**: no candidate beat C3 @ w = 2; near miss C4 + schedule (§10.8) |
 | Final Stage 5 with ensemble forecasts | **done** (§11.6) |
+
+### Status snapshot (2026-12-01, 10:01 UTC): next-steps run complete (`run_next.sh`)
+| item | state |
+|---|---|
+| Stage 3 v2 (all 16 training experiments, FiLM, 256-ch bottleneck, 40k steps) | **done** (§9.8): ice deficit 23% → 15%, classifier AUC 0.74 → 0.65 |
+| Stage 4 warm-started from Stage 3 v2 | **done** (§10.9): better IoU and change recall, worse SSA; **C3 stays the best model** |
+| Second held-out split: gradient 40 K/m | **done** (§11.7): diffusion best IoU again (0.571), realistic SSA |
+| Autoregressive rollout vs direct | **done** (§11.8): rollout helps up to 48 h, direct is better at 96 h |
+| Settling drivers | **done** (§11.9): snow type (DF) is the only driver that helps |
 
 ---
 
@@ -646,6 +660,46 @@ The 3 histograms of 64 cubes in §9.5 are a first look. This script tests realis
 **Lesson:** the textbook choice (ε) implicitly assumes data roughly centred on 0. Our data is ~90% air
 (mostly −1), and the cosine schedule's final steps are extreme. The parameterisation is a real design choice.
 
+### 9.8 Stage 3 v2: more data, bigger model (`05_make_multi_cubes.py`, `outputs/stage3/ddpm_v2_all/`)
+The §9.6 fix list said: longer training, a larger model, more varied data. v2 does all three.
+```bash
+python stage3_diffusion/05_make_multi_cubes.py --holdout -8          # real cubes of the 16 training experiments
+python stage3_diffusion/02_train_ddpm.py --data outputs/stage3/cubes_holdout-8.npz --ch 32,64,128,256 --film \
+       --steps 40000 --out outputs/stage3/ddpm_v2_all
+python stage3_diffusion/04_validate.py --run outputs/stage3/ddpm_v2_all --data outputs/stage3/cubes_holdout-8.npz --n 512
+```
+- **Data:** every distinct 64³ cube (the "now" and the "future" cube of every Stage 4 pair) from the 16 training
+  experiments: **82,667 train / 20,680 val cubes** (v1: 28,800 from one experiment). The −8 °C experiments are
+  still excluded, so a Stage 4 model warm-started from it never sees the test snow.
+- **Model:** the Stage 4 v2 architecture without conditions: FiLM blocks, channels 32/64/128/**256**, 12.7 M
+  parameters (v1: 6.3 M). Same architecture means its weights can be loaded into Stage 4 (§10.9).
+- **Training:** 40,000 steps (v1: 20,000), ~7 h. Validation loss was still falling slowly at the end
+  (t = 900: 0.0838 at 10k → 0.0776 at 40k).
+
+**Validation** (512 generated vs 512 real val cubes; `outputs/stage3/ddpm_v2_all/validation/`). The real cubes
+now come from all 16 experiments, so they are denser and coarser than in §9.6; compare each column within its own run.
+
+| check | real | generated | v1 for comparison (§9.6) |
+|---|---|---|---|
+| ice chord z / y / x (grain thickness) | 15.6 / 16.2 / 16.1 | 15.0 / 16.0 / 15.8 | ✓ KS D ≤ 0.04 (v1 ≤ 0.03) |
+| air chord z / y / x (pore size) | 17.4 / 17.6 / 17.7 | 19.5 / 20.1 / 20.0 | ~ pores ~12% too large, KS D ≈ 0.085 (v1 ≤ 0.06) |
+| surface per ice voxel | 0.226 ± 0.081 | 0.227 ± 0.046 | ✓ mean exact; spread still too narrow |
+| **ice fraction** | **0.249 ± 0.131** | **0.212 ± 0.069** | deficit **−15%** (v1 −23%); spread still about half |
+| ice pieces / Euler number | 4.8 / 3.5 | 6.2 / 5.7 | ✗ generated ice more fragmented (v1 was close) |
+| real-vs-fake classifier | | | accuracy **0.59**, AUC **0.65** (v1 0.68 / 0.74): harder to tell apart |
+| memorisation, best IoU vs all 82,667 train cubes | 0.402 (max 0.80) | 0.362 (max 0.57) | ✓ no copies |
+| memorisation, any 3D shift (1,000 cubes) | 0.394 (max 0.70) | 0.359 (max 0.55) | ✓ |
+
+**Interpretation**
+- **More data + a bigger model helped the main weakness.** The ice deficit shrank from 23% to 15%, and the
+  real-vs-fake classifier does clearly worse (AUC 0.74 → 0.65).
+- **Not fixed: variety.** The spread of ice fraction and surface is still about half the real one. The model still
+  avoids very dense and very empty cubes ("mode-seeking").
+- **New weakness: fragmentation.** Generated cubes have more separate ice pieces (6.2 vs 4.8) and slightly larger
+  pores, as if thin ice bridges are missing. The varied training snow (DF needles to dense RG) is harder to model
+  than one experiment.
+- **No memorisation:** generated cubes are *less* similar to training cubes than real unseen cubes are.
+
 ---
 
 ## 10. Stage 4: Environmental conditioning
@@ -881,6 +935,36 @@ and 96 h IoU gain ≥ base (`06_select.py`). The rules were fixed before any run
   cube with a coarse 128³ halo does not hold the information the model is missing.
 - These differences are small (96 cubes in total), so they are within noise of each other.
 
+### 10.9 Warm start from Stage 3 v2 (`outputs/stage4/diffusion_v2_s3init`, `outputs/stage4/improve3/`)
+**Idea:** start the conditional model from the unconditional Stage 3 v2 weights (§9.8), which already know what
+snow looks like, instead of from random weights. Then Stage 4 only has to learn *how snow changes*.
+```bash
+python stage4_conditional/02_train.py --kind diffusion --film --cond_v 2 --cfg_drop 0.15 --oversample_long \
+       --holdout -8 --init_from outputs/stage3/ddpm_v2_all/last.pt --steps 30000 --run_name diffusion_v2_s3init
+python stage4_conditional/05_score.py --run outputs/stage4/diffusion_v2_s3init --guidance 2 --out outputs/stage4/improve3/S
+python stage4_conditional/06_select.py --dir outputs/stage4/improve3 --baseline C3:2.0
+```
+- **How the weights are transferred** (`02_train.py --init_from`):
+  - Every layer with the same shape is copied (from the parent's EMA weights).
+  - The first convolution gets a new input channel (the snow-now cube); its new weights start at 0.
+  - The condition branch (`c_mlp`) doesn't exist in the parent. Its last layer is set to 0, so **at step 0 the model
+    is exactly the Stage 3 model** and the conditions are learned from there.
+- **Same recipe as C3** otherwise (FiLM, v2 conditions, CFG drop 0.15, long-Δt oversampling, 30k steps, 41,680 pairs).
+
+**Result** (same validation cubes and scorer as §10.7; guidance w = 2):
+
+| candidate | composite ↑ | IoU gain | 96 h IoU gain | SSA err ↓ | change recall | consistency |
+|---|---|---|---|---|---|---|
+| **C3** (`diffusion_v2_long`, current best) | **−0.113** | 0.023 | 0.031 | **0.105** | 0.349 | 4/4 |
+| S (`diffusion_v2_s3init`) | −0.138 | **0.026** | **0.039** | 0.132 | **0.395** | 4/4 |
+
+- **The warm start learns change better:** higher IoU gain (largest at 96 h) and 13% more of the truly changed
+  voxels recovered.
+- **But its surfaces are less realistic,** especially far ahead: SSA error 0.302 at 96 h. The composite score
+  weighs SSA, so **C3 stays the selected model** (`06_select.py` exit 1 = "not better").
+- A plausible reason: the Stage 3 v2 prior itself makes too-fragmented ice (§9.8), and the warm-started model
+  inherits it, which inflates the surface.
+
 ---
 
 ## 11. Stage 5: Research experiments
@@ -1081,6 +1165,119 @@ calibrated but over-confident at 3/4, and 4 samples only give 5 probability leve
 4. **No change to the overall verdict:** the diffusion model ties the U-Net on voxel accuracy, wins at 96 h, and is
    the only learned model whose snow stays physically realistic.
 
+### 11.7 A second held-out split: gradient 40 K/m (`outputs/stage5_grad40/`)
+**Why:** −8 °C tests one unseen *temperature*. A result holds up better if it survives a different unseen condition.
+Held-out splits are now written as short specs (`snowlib/splits.py`): `-8`, `grad:40`, `type:FC`.
+```bash
+python stage5_research/01_calibrate_physics.py --holdout grad:40 --out outputs/stage5_grad40
+python stage4_conditional/02_train.py --kind unet --film --cond_v 2 --holdout grad:40 --run_name unet_v2_grad40
+python stage4_conditional/02_train.py --kind diffusion --film --cond_v 2 --cfg_drop 0.15 --oversample_long \
+       --holdout grad:40 --steps 30000 --run_name diffusion_v2_grad40
+python stage5_research/02_evaluate.py --holdout grad:40 --diffusion_run outputs/stage4/diffusion_v2_grad40 \
+       --unet_run outputs/stage4/unet_v2_grad40 --guidance 2 --n_ens 1 --per_k_heldout 8 \
+       --physics outputs/stage5_grad40/physics_calibration.json --out outputs/stage5_grad40
+```
+- **Held out: all 5 experiments at 40 K/m** (DF_light_grad_40_3, RG_dense_grad_40_3, RG_light_grad_40_{3,8,17}).
+  Training keeps 0, 10 and 100 K/m, so this tests **interpolation in gradient**. Every held-out temperature and snow
+  type does appear in training.
+- **All three learned/fitted predictors were redone without the 40 K/m runs** (physics calibration, U-Net,
+  diffusion; C3 recipe, w = 2). 39,056 train pairs.
+- **Test set:** 700 held-out cubes (140 per Δt); in-distribution = 450 val cubes (30 from each of the 15 training experiments).
+
+**Held-out (40 K/m):**
+
+| method | ice IoU ↑ | change recall ↑ | ice-frac error ↓ | SSA ratio | SSA error ↓ |
+|---|---|---|---|---|---|
+| copy | 0.540 | 0 | 0.027 | 1.08 | 0.132 |
+| physics | 0.541 | 0.02 | 0.027 | 1.02 | **0.090** |
+| U-Net | 0.560 | **0.42** | 0.050 | 1.18 | 0.250 |
+| **diffusion** | **0.571** | 0.32 | 0.029 | 1.03 | 0.106 |
+
+**IoU (SSA ratio) by horizon:**
+
+| Δt | copy | physics | U-Net | diffusion |
+|---|---|---|---|---|
+| 4 h | 0.860 (1.01) | 0.860 (1.01) | **0.881** (0.99) | 0.866 (1.00) |
+| 12 h | 0.698 (1.02) | 0.699 (1.00) | **0.727** (1.02) | **0.727** (0.99) |
+| 24 h | 0.537 (1.06) | 0.539 (1.02) | 0.570 (1.14) | **0.582** (1.00) |
+| 48 h | 0.373 (1.13) | 0.373 (1.05) | 0.410 (1.27) | **0.419** (1.06) |
+| 96 h | 0.234 (1.20) | 0.234 (1.05) | 0.214 (1.61) | **0.264** (1.08) |
+
+**Per held-out experiment (IoU):** diffusion is best or tied on DF_light_grad_40_3 (0.295; the U-Net drops below
+copying here, 0.253), RG_light_grad_40_3 (0.573) and RG_light_grad_40_8 (0.625); the U-Net is slightly ahead on
+RG_dense_grad_40_3 (0.606 vs 0.600) and RG_light_grad_40_17 (0.771 vs 0.763).
+
+**Conclusions**
+1. **The −8 °C verdict reproduces on an unseen gradient.** Diffusion has the best overall IoU, the gap grows with
+   Δt, and at 96 h it is the only learned model clearly above copying (U-Net falls below it).
+2. **Diffusion stays realistic:** SSA ratio 1.00–1.08 at every horizon, against 1.14–1.61 for the U-Net.
+3. **The U-Net still recovers more changed voxels** (0.42 vs 0.32) and wins at 4 h, as at −8 °C.
+4. **The generalisation gap is small:** diffusion IoU 0.645 in-distribution vs 0.571 held-out, about the same drop
+   as copying (0.628 → 0.540), so most of the gap is the held-out snow simply changing more, not the model failing.
+5. **Physics** remains the most realistic surface predictor (SSA error 0.090) but adds almost nothing to IoU.
+
+### 11.8 Autoregressive rollout vs direct prediction (`03_rollout.py`, `outputs/stage5/rollout/`)
+```bash
+python stage5_research/03_rollout.py --per_exp 12     # ~3-4 h, full 1000-step sampler
+```
+- **direct:** one call with Δt = 96 h (what Stages 4–5 do).
+- **rollout:** 4 h steps chained, each fed the previous *prediction*, like a weather model stepping in time.
+- **Models:** C3 at w = 2 and U-Net v2 (−8 °C held out). **Test:** 48 t = 0 cubes of the held-out −8 °C experiments
+  with a real future at every horizon.
+
+**IoU (SSA ratio):**
+
+| Δt | copy | diffusion direct | diffusion rollout | U-Net direct | U-Net rollout |
+|---|---|---|---|---|---|
+| 4 h | 0.894 | 0.904 (1.01) | 0.904 (1.01) | 0.902 (0.97) | 0.902 (0.97) |
+| 12 h | 0.747 | 0.785 (1.01) | **0.797** (1.02) | **0.808** (0.97) | 0.790 (0.94) |
+| 24 h | 0.611 | 0.651 (1.01) | 0.672 (1.06) | **0.679** (1.01) | 0.662 (0.94) |
+| 48 h | 0.477 | 0.500 (1.01) | **0.519** (1.13) | 0.495 (1.26) | 0.493 (0.96) |
+| 96 h | 0.323 | 0.346 (**1.04**) | **0.347** (1.28) | 0.297 (1.62) | 0.319 (1.36) |
+
+(At 4 h both are one identical call; the small differences come from sampling noise.)
+
+**Conclusions**
+1. **Diffusion rollout gains IoU up to 48 h** (+0.012 to +0.021) and recovers more changes at 12–24 h, because it
+   uses the model's most accurate horizon (4 h) many times.
+2. **But errors pile up in the surface:** each step was trained only on *real* snow as input, never on its own
+   output. Rollout SSA drifts from 1.06 (24 h) to 1.28 (96 h) and the ice error grows (0.052 → 0.076 at 96 h).
+3. **At 96 h direct diffusion is the best option:** the same IoU as rollout with realistic surface (SSA 1.04).
+4. **The U-Net behaves the other way:** rollout reduces its long-range blur (96 h SSA 1.62 → 1.36, IoU
+   0.297 → 0.319), but it stays behind diffusion direct.
+5. **Fix to try:** train on the model's own predictions as inputs (scheduled sampling), so rollout stops drifting.
+
+### 11.9 What makes snow settle? (`04_settling.py`, `outputs/stage5/settling/`)
+```bash
+python stage5_research/04_settling.py      # CPU, < 1 min; reads outputs/stage4/alignment/<exp>.npz
+```
+- **Strain** = (sink of the top slab − sink of the bottom slab) / their distance: how much shorter the column got.
+- **Candidate drivers:** snow type (DF or not), starting density, starting SSA, 1/T, gradient.
+- **Test:** small linear models compared by **leave-one-out error** (20 experiments are few, so a driver only
+  counts if it predicts experiments it wasn't fitted on). Baseline "predict the mean": LOO RMSE 9.4% strain.
+
+**Final strain:** only fresh DF snow compacts: DF_light_grad_40_3 **32.9%**, DF_light_grad_10_3 20.9%,
+DF_light_iso_3 18.0%, DF_light_iso_8 8.1%, DF_light_grad_100_3 ≈ 0. All 15 RG / FC / DH experiments ≤ 0.7%.
+
+| model | LOO RMSE (% strain) ↓ |
+|---|---|
+| is_DF | **7.06** |
+| is_DF + starting density | 7.06 |
+| is_DF + starting SSA / + 1/T | 7.07 / 7.08 |
+| starting SSA | 7.17 |
+| temperature (1/T) alone / gradient alone | 9.32 / 9.35 |
+| mean only | 9.41 |
+
+- **Snow type is the only driver that helps** (Spearman ρ = 0.52, p = 0.02 with final strain). Adding density,
+  SSA, temperature or gradient does not improve the leave-one-out error.
+- **Temperature and gradient alone explain nothing** across all 20 experiments, because aged snow doesn't settle
+  at any condition.
+- **Within DF the pattern looks physical but rests on 5 points:** colder settles less (−8 °C: 8% vs −3 °C: 18%),
+  and settling rises with gradient up to 40 K/m. DF at 100 K/m is the exception (≈ 0), even though its structure
+  changes fastest. With one sample per condition this can't be separated from sample-to-sample variation.
+- **Timing:** DF compaction is slow at first (≤ 2% in the first 24 h) and then runs at a steady 3.1–3.4% per day
+  at −3 °C (1.7% per day at −8 °C) to the end, so it has not levelled off after 164 h.
+
 ---
 
 ## 12. Problems met and decisions taken
@@ -1125,6 +1322,10 @@ tail -f outputs/pipeline/pipeline.log      # one line per step start/end; each s
 4. **Then:** the Stage 4 demo, followed by the Stage 5 evaluation.
 5. **When finished,** it writes `outputs/pipeline/DONE`.
 
+Follow-up run (`run_next.sh`, tmux session `snow3`, log `outputs/pipeline/next.log`, writes `outputs/pipeline/NEXT_DONE`):
+Stage 3 v2 → validation → warm-started Stage 4 → score/select (§9.8, §10.9), the 40 K/m split (§11.7) and the
+rollout comparison (§11.8), run as three parallel branches on the one GPU. The settling analysis (§11.9) is run separately on CPU.
+
 ## 13. Run times and resources
 (1× H100 80 GB, 221 GB RAM)
 
@@ -1135,28 +1336,41 @@ tail -f outputs/pipeline/pipeline.log      # one line per step start/end; each s
 | Stage 2: alignment / patches / training (6k steps) / evaluation | 3 / 6 / 13 / 3 min |
 | Stage 3: training (20k steps, 6.3 M params) / sampling 64 cubes × 1,000 steps | ~60 min / ~5 min |
 | Stage 4: pairs per experiment / diffusion (30k steps, 12.6 M) / U-Net (10k) | 6–11 min / ~2.5 h / ~30 min |
+| Stage 3 v2: training (40k steps, 12.7 M, sharing the GPU) / validation (512 cubes) | ~7 h / ~3 h |
+| Stage 4 warm start (30k) / scoring | ~5.3 h / ~1.1 h (sharing the GPU) |
+| Stage 5 grad 40 K/m: diffusion + U-Net training / evaluation | ~5.6 h / ~8 h (sharing the GPU) |
+| rollout vs direct (48 cubes, 24 chained steps, full sampler) | ~11.5 h (sharing the GPU) |
+| whole `run_next.sh` (all of the above in parallel) | ~13.7 h |
 | RAM: one full experiment in memory | 64 GB |
 | disk: all 20 experiments unzipped | ~140 GB |
 
 ---
 
 ## 14. Open questions and next steps
-- **Stage 3:** v-prediction fixed the gross failure. The rigorous validation shows the local structure is right, but the ice amount is about 23% low and the variety too narrow (§9.6). Try longer training, a larger model, or all 20 experiments.
-- **Stage 4:**
-  - Finish the downloads and pairs, then train both models.
-  - Check with the demo that the model responds sensibly to temperature and Δt.
-- **Stage 5:** run the held-out evaluation.
-  - Key questions: does diffusion beat the U-Net and physics on SSA trajectories and change recall at −8 °C?
-  - Does it keep sharp, realistic structure where the U-Net blurs?
-- **Possible extensions:**
-  - Warm-start Stage 4 from Stage 3.
-  - Classifier-free guidance, to strengthen the conditioning.
-  - Larger cubes (128³) for more context.
-  - Other held-out splits (a gradient, or a snow type).
-  - Autoregressive rollouts (4 h steps chained) vs direct Δt prediction.
-  - A real vapour-diffusion simulation as the physics reference.
-- **Settling:** check across all 20 experiments whether gradient, temperature and snow type explain how much
-  each sample settles.
+**Done since the first version of this list:** warm start from Stage 3 (§10.9), classifier-free guidance (§10.7),
+a second held-out split (§11.7), autoregressive rollouts (§11.8), settling drivers (§11.9), Stage 3 on all
+training experiments (§9.8).
+
+**Open questions**
+- **Ice-amount and variety deficit (Stage 3).** Down from −23% to −15%, but generated cubes still cover only about
+  half the real spread, and v2 ice is more fragmented (§9.8). Is this model size, training length, or the sampler?
+- **Change recall vs realism.** Diffusion recovers fewer real changes than the U-Net (0.32 vs 0.42 at 40 K/m) but
+  keeps realistic surfaces. Can one model have both? The warm start (§10.9) moved recall up and realism down.
+- **Long horizons.** 96 h is the weakest point for every model; direct diffusion is best there but only ~0.03 IoU
+  above copying.
+- **Uncertainty.** 4-sample ensembles give rough probabilities (Brier 0.085 vs U-Net 0.067, §11.6). How many samples
+  are needed for calibrated forecasts, and is a faster sampler possible without the DDIM ice bias (§9.6)?
+- **Settling.** Only snow type explains it; within DF, one sample per condition can't separate temperature and
+  gradient effects from sample variation, and DF at 100 K/m doesn't fit (§11.9).
+
+**Next steps**
+- **Scheduled sampling for rollouts:** train on the model's own predictions as inputs so chained 4 h steps stop
+  drifting in SSA (§11.8).
+- **A third held-out split, `type:FC`:** an unseen *snow type* is the hardest generalisation test (`snowlib/splits.py`
+  already supports it).
+- **Larger cubes (128³)** for more context; the coarse halo (C5, §10.8) didn't help, full resolution might.
+- **A real vapour-diffusion simulation** as the physics reference, instead of the calibrated coarsening model.
+- **Warm start with a better prior:** retry §10.9 once Stage 3 no longer makes fragmented ice.
 
 ---
 

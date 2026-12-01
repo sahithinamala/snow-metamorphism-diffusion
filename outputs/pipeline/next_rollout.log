@@ -1,0 +1,105 @@
+48 test cubes from [np.str_('DF_light_iso_8'), np.str_('RG_light_grad_100_8'), np.str_('RG_light_grad_10_8'), np.str_('RG_light_grad_40_8')]
+  batch 1: rollout step 1/24
+  batch 1: rollout step 2/24
+  batch 1: rollout step 3/24
+  batch 1: rollout step 4/24
+  batch 1: rollout step 5/24
+  batch 1: rollout step 6/24
+  batch 1: rollout step 7/24
+  batch 1: rollout step 8/24
+  batch 1: rollout step 9/24
+  batch 1: rollout step 10/24
+  batch 1: rollout step 11/24
+  batch 1: rollout step 12/24
+  batch 1: rollout step 13/24
+  batch 1: rollout step 14/24
+  batch 1: rollout step 15/24
+  batch 1: rollout step 16/24
+  batch 1: rollout step 17/24
+  batch 1: rollout step 18/24
+  batch 1: rollout step 19/24
+  batch 1: rollout step 20/24
+  batch 1: rollout step 21/24
+  batch 1: rollout step 22/24
+  batch 1: rollout step 23/24
+  batch 1: rollout step 24/24
+16/48 cubes done
+  batch 2: rollout step 1/24
+  batch 2: rollout step 2/24
+  batch 2: rollout step 3/24
+  batch 2: rollout step 4/24
+  batch 2: rollout step 5/24
+  batch 2: rollout step 6/24
+  batch 2: rollout step 7/24
+  batch 2: rollout step 8/24
+  batch 2: rollout step 9/24
+  batch 2: rollout step 10/24
+  batch 2: rollout step 11/24
+  batch 2: rollout step 12/24
+  batch 2: rollout step 13/24
+  batch 2: rollout step 14/24
+  batch 2: rollout step 15/24
+  batch 2: rollout step 16/24
+  batch 2: rollout step 17/24
+  batch 2: rollout step 18/24
+  batch 2: rollout step 19/24
+  batch 2: rollout step 20/24
+  batch 2: rollout step 21/24
+  batch 2: rollout step 22/24
+  batch 2: rollout step 23/24
+  batch 2: rollout step 24/24
+32/48 cubes done
+  batch 3: rollout step 1/24
+  batch 3: rollout step 2/24
+  batch 3: rollout step 3/24
+  batch 3: rollout step 4/24
+  batch 3: rollout step 5/24
+  batch 3: rollout step 6/24
+  batch 3: rollout step 7/24
+  batch 3: rollout step 8/24
+  batch 3: rollout step 9/24
+  batch 3: rollout step 10/24
+  batch 3: rollout step 11/24
+  batch 3: rollout step 12/24
+  batch 3: rollout step 13/24
+  batch 3: rollout step 14/24
+  batch 3: rollout step 15/24
+  batch 3: rollout step 16/24
+  batch 3: rollout step 17/24
+  batch 3: rollout step 18/24
+  batch 3: rollout step 19/24
+  batch 3: rollout step 20/24
+  batch 3: rollout step 21/24
+  batch 3: rollout step 22/24
+  batch 3: rollout step 23/24
+  batch 3: rollout step 24/24
+48/48 cubes done
+
+                         ice_iou  change_recall  ice_frac_err  ssa_ratio  ssa_abs_err
+dt_h label                                                                          
+4    copy                 0.894          0.000         0.005      1.001        0.011
+     diffusion direct     0.904          0.395         0.004      1.011        0.016
+     diffusion rollout    0.904          0.407         0.004      1.014        0.017
+     unet direct          0.902          0.573         0.005      0.967        0.034
+     unet rollout         0.902          0.573         0.005      0.967        0.034
+12   copy                 0.747          0.000         0.012      0.995        0.035
+     diffusion direct     0.785          0.419         0.011      1.008        0.030
+     diffusion rollout    0.797          0.467         0.010      1.022        0.035
+     unet direct          0.808          0.542         0.014      0.965        0.042
+     unet rollout         0.790          0.603         0.015      0.941        0.061
+24   copy                 0.611          0.000         0.023      1.001        0.073
+     diffusion direct     0.651          0.428         0.017      1.006        0.057
+     diffusion rollout    0.672          0.462         0.018      1.055        0.072
+     unet direct          0.679          0.515         0.034      1.009        0.082
+     unet rollout         0.662          0.595         0.030      0.935        0.081
+48   copy                 0.477          0.000         0.041      1.020        0.123
+     diffusion direct     0.500          0.467         0.044      1.005        0.107
+     diffusion rollout    0.519          0.438         0.040      1.125        0.154
+     unet direct          0.495          0.501         0.080      1.257        0.322
+     unet rollout         0.493          0.551         0.064      0.958        0.138
+96   copy                 0.323          0.000         0.040      1.114        0.181
+     diffusion direct     0.346          0.424         0.052      1.035        0.129
+     diffusion rollout    0.347          0.392         0.076      1.276        0.293
+     unet direct          0.297          0.457         0.135      1.617        0.686
+     unet rollout         0.319          0.468         0.116      1.355        0.517
+saved to /lambda/nfs/us-west-3-fs/sahithi/_exp/code/outputs/stage5/rollout
