@@ -1216,6 +1216,18 @@ RG_dense_grad_40_3 (0.606 vs 0.600) and RG_light_grad_40_17 (0.771 vs 0.763).
    as copying (0.628 → 0.540), so most of the gap is the held-out snow simply changing more, not the model failing.
 5. **Physics** remains the most realistic surface predictor (SSA error 0.090) but adds almost nothing to IoU.
 
+**Caveats**
+- **This split's training includes −8 °C data on purpose.** The 40 K/m models keep DF_light_iso_8,
+  RG_light_grad_10_8 and RG_light_grad_100_8 (only RG_light_grad_40_8 is held out), because this test is about an
+  unseen *gradient*. They are separate models trained from scratch; the −8 °C results (§11.4–11.6, §11.8) use
+  models that never saw any −8 °C data.
+- **Mild selection leak.** The recipe (C3) and guidance w = 2 were picked in the improvement rounds (§10.7–10.8) on
+  validation cubes of the −8 °C split's 16 training experiments. Those include four of the five 40 K/m experiments
+  (DF_light_grad_40_3, RG_dense_grad_40_3, RG_light_grad_40_3, RG_light_grad_40_17). So the *settings* were tuned
+  while seeing some 40 K/m snow, although the 40 K/m models themselves never trained on it. Guidance and recipe are
+  coarse choices, so the effect is probably small, but this result is slightly less clean than the −8 °C one. A fully
+  clean version would re-run the selection with the 40 K/m experiments excluded.
+
 ### 11.8 Autoregressive rollout vs direct prediction (`03_rollout.py`, `outputs/stage5/rollout/`)
 ```bash
 python stage5_research/03_rollout.py --per_exp 12     # ~3-4 h, full 1000-step sampler
