@@ -1,0 +1,8 @@
+{
+ "diffusion_run": "outputs/stage4/diffusion_v2_phys",
+ "unet_run": "outputs/stage4/unet_v2",
+ "guidance": 2.0,
+ "n_ens": 1,
+ "per_k_heldout": 8,
+ "selection_file": "/lambda/nfs/us-west-3-fs/sahithi/_exp/code/outputs/stage4/improve2/best.json"
+}

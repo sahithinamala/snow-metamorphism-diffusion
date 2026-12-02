@@ -225,7 +225,7 @@ run_pipeline.sh                unattended Stage 3 validation -> data -> Stage 4 
 run_stage1_all.sh              Stage 1 on all experiments + comparison (tmux)
 run_improve.sh, run_improve2.sh  Stage 4 improvement rounds 1 and 2 (§10.7, §10.8)
 run_next.sh                    follow-up run: Stage 3 v2, warm start, 40 K/m split, rollouts (§13a)
-run_physics.sh                 physics-guided diffusion on the 5 original horizons (stopped at 16k steps)
+run_physics.sh                 physics channel alone on C3's 5 horizons -> score -> select -> Stage 5 (§10.11, §11.11)
 run_physics_allk.sh            physics-guided diffusion on all 24 horizons -> score -> select -> Stage 5 (§10.10, §11.10)
 outputs/
   stage1/<exp>/                Stage 1 figures + metrics.csv
@@ -235,7 +235,8 @@ outputs/
                                diffusion_*/ and unet_*/ runs, improve*/ (selection scores)
   stage5/                      physics_calibration.*, per_cube.csv, summary.csv, figures; rollout/ (§11.8), settling/ (§11.9)
   stage5_grad40/               the 40 K/m held-out split (§11.7)
-  stage5_phys_allk/            Stage 5 with the physics-guided model (§11.10)
+  stage5_phys_allk/            Stage 5 with the physics-guided all-horizon model (§11.10)
+  stage5_phys/                 Stage 5 with the physics-only model (§11.11)
   stage1/_comparison/          cross-experiment comparison (§7.4)
   pipeline/                    pipeline.log + one log per pipeline step
   download_logs/               one log per downloaded experiment
@@ -288,8 +289,8 @@ Scripts add the project root to `sys.path` themselves, so run them from the proj
 | 1 Understand | download, open, visualise, quantify change every 4 h | **done** for DF_light_grad_10_3; **running on all 20** + cross-experiment comparison (§7.4) |
 | 2 Baseline | 3D U-Net: cube now → same snow 24 h later | **done** |
 | 3 Diffusion | unconditional DDPM: noise, ε/v-prediction, loss, sampling | **done**: run 1 (ε) failed, diagnosed; run 2 (v) generates realistic snow (§9.6); v2 on all training experiments (§9.8) |
-| 4 Conditioning | + initial structure, temperature, gradient, Δt | **done**, then **improved** by an automated loop (§10.6–10.8); warm start from Stage 3 v2 tried, not better (§10.9); physics-guided input channel tried, not better (§10.10) |
-| 5 Research | hold out −8 °C, compare diffusion vs U-Net vs physics vs real | **done**: v1 (§11.4), improved (§11.5), final with ensembles (§11.6); second held-out split 40 K/m (§11.7), rollout vs direct (§11.8), settling drivers (§11.9); physics-guided model (§11.10) |
+| 4 Conditioning | + initial structure, temperature, gradient, Δt | **done**, then **improved** by an automated loop (§10.6–10.8); warm start from Stage 3 v2 tried, not better (§10.9); physics-guided input channel tried: ties C3 alone, worse with all horizons (§10.10, §10.11) |
+| 5 Research | hold out −8 °C, compare diffusion vs U-Net vs physics vs real | **done**: v1 (§11.4), improved (§11.5), final with ensembles (§11.6); second held-out split 40 K/m (§11.7), rollout vs direct (§11.8), settling drivers (§11.9); physics-guided models (§11.10, §11.11) |
 
 ---
 
@@ -325,6 +326,7 @@ Scripts add the project root to `sys.path` themselves, so run them from the proj
 | Physics-guided diffusion PA (physics forecast as input channel) | **done** (§10.10): more change recall, worse SSA; **C3 stays the best model** |
 | Stage 5 with PA on the same 560 held-out cubes | **done** (§11.10): IoU 0.620 vs C3 0.630, SSA err 0.096 vs 0.081 |
 | 5-horizon physics run | stopped at 16k steps (switched to all horizons); kept as `diffusion_v2_phys_5h_stopped16k` |
+| Physics channel alone, full 30k on C3's data (P) | **done** (§10.11, §11.11, 2026-12-02 08:26 UTC): **ties C3** (held-out IoU 0.629 vs 0.630); the physics channel is neutral, PA's drop came from the all-horizon set |
 
 ---
 ## 7. Stage 1: Understand the dataset
@@ -1036,6 +1038,27 @@ comparable to C3's 0.023, because it is averaged over all 24 horizons.
   - So the 5 tested horizons get much less practice than in C3.
   - The clean test of the physics channel alone is the 5-horizon run (`run_physics.sh`) taken to 30k steps (§14).
 
+### 10.11 Physics channel alone (`run_physics.sh`, `outputs/stage4/diffusion_v2_phys`)
+**Why:** §10.10 changed two things at once (physics channel + all 24 horizons). With the same 30k steps × batch 16,
+the 5 tested horizons got only **18%** of PA's training draws (C3: 100%), about 5.5× less practice. So this run
+keeps C3's exact data (41,680 train / 10,420 val pairs, 5 horizons) and adds only the physics channel.
+```bash
+bash run_physics.sh      # train (104 min) -> score (51 min) -> select -> Stage 5 (2.6 h)
+```
+- **Validation loss: 0.0234 at 30k, the same as C3 (0.0234).** Directly comparable this time (same pairs).
+
+| candidate | w | composite ↑ | IoU gain | 96 h IoU gain | SSA err ↓ | ice err ↓ | change recall | consistency |
+|---|---|---|---|---|---|---|---|---|
+| **C3** (current best) | 2 | **−0.113** | 0.023 | **0.031** | 0.105 | **0.030** | 0.35 | 4/4 |
+| **P (physics only)** | 2 | −0.115 | 0.023 | 0.030 | **0.102** | 0.036 | **0.36** | 4/4 |
+| P | 1 | −0.136 | 0.000 | 0.022 | 0.103 | 0.033 | 0.44 | 4/4 |
+| PA (physics, all horizons, §10.10) | 2 | −0.162 | 0.016 | 0.027 | 0.143 | 0.035 | 0.39 | 3/4 |
+
+- **P ties C3:** composite −0.115 vs −0.113. Equal IoU gain, slightly better SSA and recall, slightly worse ice amount.
+  `06_select.py` exit 1 (not strictly better), so **C3 stays the selected model**.
+- **So the physics channel is neutral, and PA's drop came from the all-horizon training set** (the tested horizons
+  were under-trained), not from the physics input.
+
 ---
 
 ## 11. Stage 5: Research experiments
@@ -1401,6 +1424,35 @@ By horizon (held-out, IoU / change recall / SSA err):
 - **Still true:** diffusion keeps realistic surfaces (SSA ratio ≈ 1.05) where the U-Net doesn't (1.10, 0.60 SSA err
   at 96 h). The U-Net still has the best IoU up to 48 h.
 
+### 11.11 Stage 5 with the physics-only model (`outputs/stage5_phys/`)
+Same 560 held-out −8 °C cubes, w = 2, 1 sample (copy / physics / U-Net rows unchanged from §11.10).
+
+| held-out −8 °C, diffusion | ice IoU ↑ | change recall | ice-frac err ↓ | SSA ratio | SSA err ↓ |
+|---|---|---|---|---|---|
+| C3 (§11.6) | **0.630** | 0.41 | **0.027** | **1.04** | **0.081** |
+| **P (physics only)** | 0.629 | 0.43 | 0.030 | 1.05 | 0.096 |
+| PA (physics, all horizons, §11.10) | 0.620 | **0.45** | 0.030 | 1.05 | 0.096 |
+
+By horizon (IoU / change recall / SSA err):
+
+| Δt | C3 | P | PA |
+|---|---|---|---|
+| 4 h | **0.898** / 0.39 / 0.013 | 0.895 / 0.40 / 0.013 | 0.885 / 0.45 / 0.014 |
+| 12 h | **0.786** / 0.41 / 0.032 | 0.780 / 0.42 / 0.032 | 0.772 / 0.46 / 0.042 |
+| 24 h | 0.645 / 0.40 / **0.064** | **0.648** / 0.44 / 0.075 | 0.640 / 0.46 / 0.069 |
+| 48 h | 0.482 / 0.44 / 0.135 | **0.486** / 0.46 / 0.150 | 0.481 / 0.45 / **0.108** |
+| 96 h | **0.337** / 0.43 / **0.158** | 0.336 / 0.44 / 0.210 | 0.321 / 0.44 / 0.248 |
+
+**Findings**
+- **P and C3 are statistically the same on IoU:** paired over the 560 cubes, P − C3 = −0.0005 ± 0.002 (s.e.);
+  P is better on 49% of cubes.
+- **SSA error is a little higher for P** (+0.015 ± 0.010, about 1.5 s.e., mostly at 96 h and in RG_light_grad_100_8);
+  change recall is a little higher (0.43 vs 0.41).
+- **Physics as an input does not improve generalisation to the unseen temperature here.** A likely reason: the
+  physics forecast is a smoothed copy of the input (its own IoU 0.598 is below copying), and the network can
+  already compute such smoothing from the snow-now channel, so the channel adds little new information.
+- **The all-horizon set (PA) is what lost ~0.01 IoU,** confirming the diagnosis in §10.10.
+
 ---
 
 ## 12. Problems met and decisions taken
@@ -1453,6 +1505,7 @@ rollout comparison (§11.8), run as three parallel branches on the one GPU. The 
 
 Physics-guided run (`run_physics_allk.sh`, log `outputs/pipeline/phys_allk.log`, writes `outputs/pipeline/PHYS_ALLK_DONE`):
 all-horizon pairs → train → score → select → Stage 5 (§10.10, §11.10).
+Physics-only run (`run_physics.sh`, log `outputs/pipeline/phys.log`, writes `outputs/pipeline/PHYS_DONE`): same steps on C3's pairs (§10.11, §11.11).
 
 ## 13. Run times and resources
 (1× H100 80 GB, 221 GB RAM)
@@ -1470,6 +1523,7 @@ all-horizon pairs → train → score → select → Stage 5 (§10.10, §11.10).
 | rollout vs direct (48 cubes, 24 chained steps, full sampler) | ~11.5 h (sharing the GPU) |
 | whole `run_next.sh` (all of the above in parallel) | ~13.7 h |
 | all-horizon pairs (16 experiments, 2 streams) / physics-guided training (30k) / scoring / Stage 5 | ~10 min / 103 min / ~51 min / 2.6 h |
+| physics-only run: training (30k) / scoring / Stage 5 | 104 min / 51 min / 2.6 h |
 | RAM: one full experiment in memory | 64 GB |
 | disk: all 20 experiments unzipped | ~140 GB |
 
@@ -1478,7 +1532,7 @@ all-horizon pairs → train → score → select → Stage 5 (§10.10, §11.10).
 ## 14. Open questions and next steps
 **Done since the first version of this list:** warm start from Stage 3 (§10.9), classifier-free guidance (§10.7),
 a second held-out split (§11.7), autoregressive rollouts (§11.8), settling drivers (§11.9), Stage 3 on all
-training experiments (§9.8), physics forecast as an input channel (§10.10, §11.10).
+training experiments (§9.8), physics forecast as an input channel (§10.10, §10.11, §11.10, §11.11).
 
 **Open questions**
 - **Ice-amount and variety deficit (Stage 3).** Down from −23% to −15%, but generated cubes still cover only about
@@ -1493,9 +1547,11 @@ training experiments (§9.8), physics forecast as an input channel (§10.10, §1
   gradient effects from sample variation, and DF at 100 K/m doesn't fit (§11.9).
 
 **Next steps**
-- **Physics channel alone:** finish the 5-horizon physics-guided run (`run_physics.sh`, 30k steps) to separate the
-  effect of the physics channel from the all-horizon training set (§10.10). If all horizons are kept, sample them
-  so the 5 tested horizons are not under-trained.
+- **Physics information in a different form:** as an input the physics forecast was neutral (§10.11), probably
+  because it is only a smoothed copy of the input. A physics *loss* or a physics-based *prior* for the noise
+  (start sampling from the physics forecast instead of pure noise) would use it differently.
+- **All horizons with a matched budget:** train ~5× longer, or weight draws so tested horizons keep most of them,
+  to see whether the in-between horizons help as extra data (§10.10).
 - **Scheduled sampling for rollouts:** train on the model's own predictions as inputs so chained 4 h steps stop
   drifting in SSA (§11.8).
 - **A third held-out split, `type:FC`:** an unseen *snow type* is the hardest generalisation test (`snowlib/splits.py`

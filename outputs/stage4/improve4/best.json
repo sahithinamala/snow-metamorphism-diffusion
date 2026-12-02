@@ -26,6 +26,34 @@
    "better_than_base": false
   },
   {
+   "candidate": "P",
+   "run": "outputs/stage4/diffusion_v2_phys",
+   "label": "2.0",
+   "guidance": "2.0",
+   "composite": -0.11508673115029297,
+   "iou_gain": 0.02272521257490907,
+   "iou_gain_96h": 0.03020851384455909,
+   "ssa_err": 0.10180453939780947,
+   "ice_frac_err": 0.03600740432739258,
+   "change_recall": 0.36045499124776753,
+   "consistency": 4,
+   "better_than_base": false
+  },
+  {
+   "candidate": "P",
+   "run": "outputs/stage4/diffusion_v2_phys",
+   "label": "1.0",
+   "guidance": "1.0",
+   "composite": -0.13550091450408686,
+   "iou_gain": 0.0002748904118015522,
+   "iou_gain_96h": 0.021769793464190473,
+   "ssa_err": 0.10326405405885308,
+   "ice_frac_err": 0.03251175085703532,
+   "change_recall": 0.43554754187831746,
+   "consistency": 4,
+   "better_than_base": false
+  },
+  {
    "candidate": "PA",
    "run": "outputs/stage4/diffusion_v2_phys_allk",
    "label": "1.0",

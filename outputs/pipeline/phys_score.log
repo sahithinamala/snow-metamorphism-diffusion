@@ -1,0 +1,17 @@
+[diffusion_v2_phys w=1.0] composite -0.1355  iou_gain +0.0003  ssa_err 0.103  ice_err 0.0325  change_recall 0.436  consistency 4/4
+       4h: iou_gain +0.0004  ssa_err 0.024  ice_err 0.0041
+      24h: iou_gain -0.0213  ssa_err 0.119  ice_err 0.0308
+      96h: iou_gain +0.0218  ssa_err 0.166  ice_err 0.0626
+     DF_light_iso_3         0 K/m: surface -3 °C 0.338  -17 °C 0.414  OK
+     DF_light_iso_3       100 K/m: surface -3 °C 0.252  -17 °C 0.279  OK
+     RG_light_grad_10_3     0 K/m: surface -3 °C 0.206  -17 °C 0.219  OK
+     RG_light_grad_10_3   100 K/m: surface -3 °C 0.213  -17 °C 0.227  OK
+[diffusion_v2_phys w=2.0] composite -0.1151  iou_gain +0.0227  ssa_err 0.102  ice_err 0.0360  change_recall 0.360  consistency 4/4
+       4h: iou_gain +0.0116  ssa_err 0.030  ice_err 0.0039
+      24h: iou_gain +0.0264  ssa_err 0.105  ice_err 0.0394
+      96h: iou_gain +0.0302  ssa_err 0.175  ice_err 0.0647
+     DF_light_iso_3         0 K/m: surface -3 °C 0.356  -17 °C 0.427  OK
+     DF_light_iso_3       100 K/m: surface -3 °C 0.498  -17 °C 0.578  OK
+     RG_light_grad_10_3     0 K/m: surface -3 °C 0.208  -17 °C 0.217  OK
+     RG_light_grad_10_3   100 K/m: surface -3 °C 0.232  -17 °C 0.236  OK
+saved outputs/stage4/improve4/P/score.json

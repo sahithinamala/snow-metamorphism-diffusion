@@ -1,2 +1,13 @@
 [2026-12-01 20:16:34] === physics-guided run started ===
 [2026-12-01 20:16:34] START train
+[2026-12-02 03:12:44] --- relaunch: physics-only, 5 horizons, full 30k (old 16k run kept as diffusion_v2_phys_5h_stopped16k) ---
+[2026-12-02 03:12:44] === physics-guided run started ===
+[2026-12-02 03:12:44] START train
+[2026-12-02 04:57:54] END   train (exit 0)
+[2026-12-02 04:57:54] START score
+[2026-12-02 05:49:17] END   score (exit 0)
+[2026-12-02 05:49:17] START select
+[2026-12-02 05:49:20] END   select (exit 1)
+[2026-12-02 05:49:20] START stage5
+[2026-12-02 08:26:24] END   stage5 (exit 0)
+[2026-12-02 08:26:24] === PHYSICS-GUIDED DONE ===
