@@ -1,0 +1,22 @@
+[2026-12-01 21:11:56] === physics-guided, all horizons: started ===
+[2026-12-01 21:11:56] START pairs_a
+[2026-12-01 21:11:56] START pairs_b
+[2026-12-01 21:13:27] END   pairs_a (exit 1)
+[2026-12-01 21:13:28] END   pairs_b (exit 1)
+[2026-12-01 21:13:28] pairs_allk: 0 / 16 experiments
+[2026-12-01 21:13:28] ABORT: missing pair files
+[2026-12-01 21:13:47] === physics-guided, all horizons: started ===
+[2026-12-01 21:13:47] START pairs_a
+[2026-12-01 21:13:47] START pairs_b
+[2026-12-01 21:23:54] END   pairs_a (exit 0)
+[2026-12-01 21:24:07] END   pairs_b (exit 0)
+[2026-12-01 21:24:07] pairs_allk: 16 / 16 experiments
+[2026-12-01 21:24:07] START train
+[2026-12-01 23:11:36] END   train (exit 0)
+[2026-12-01 23:11:36] START score
+[2026-12-02 00:02:37] END   score (exit 0)
+[2026-12-02 00:02:37] START select
+[2026-12-02 00:02:39] END   select (exit 1)
+[2026-12-02 00:02:39] START stage5
+[2026-12-02 02:39:41] END   stage5 (exit 0)
+[2026-12-02 02:39:41] === PHYSICS-GUIDED ALL-HORIZONS DONE ===

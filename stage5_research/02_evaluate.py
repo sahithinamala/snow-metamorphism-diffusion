@@ -57,7 +57,11 @@ p.add_argument("--quick", action="store_true", help="smoke test: 2 cubes per set
 p.add_argument("--best", default=None, help="selection file; default: improve2/best.json, else improve/best.json")
 p.add_argument("--out", default=None, help="default: outputs/stage5")
 args = p.parse_args()
-out = Path(args.out) if args.out else ROOT / "outputs/stage5"; out.mkdir(parents=True, exist_ok=True)
+out = Path(args.out) if args.out else ROOT / "outputs/stage5"
+if args.quick:                       # smoke test: never overwrite real results (it used to write into outputs/stage5)
+    import tempfile
+    out = Path(tempfile.mkdtemp(prefix="stage5_quick_"))
+out.mkdir(parents=True, exist_ok=True)
 best_file = Path(args.best) if args.best else next(
     (f for f in (ROOT / "outputs/stage4/improve2/best.json", ROOT / "outputs/stage4/improve/best.json") if f.exists()),
     ROOT / "outputs/stage4/improve/best.json")

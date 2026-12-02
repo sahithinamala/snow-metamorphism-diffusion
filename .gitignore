@@ -14,3 +14,4 @@ outputs/**/generated_*.npy
 docs/
 outputs/stage4/pairs_ctx/
 outputs/stage3/cubes_*.npz
+outputs/stage4/pairs_allk/

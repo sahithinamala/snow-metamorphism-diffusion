@@ -57,3 +57,19 @@ class ArrheniusRate:
         if getattr(self, "has_fresh", False):
             lnD += self.coef[i] * float(fresh)
         return float(np.exp(lnD))
+
+
+def physics_cube(x: np.ndarray, c3, coef) -> np.ndarray:
+    """The physics prediction for ONE cube, from the same inputs the learned models get.
+    x: bool (N,N,N) snow now. c3: [-T/20, G/100, Δt/96] (the pair-file condition vector).
+    coef: ArrheniusRate coefficients [a, b, c, d] with the ln s0 term, fitted on TRAINING experiments only.
+    Used as an extra input channel by the physics-guided diffusion model (Stage 4, --physics_cal): the network
+    then only has to learn the CORRECTION to physics (what curvature-driven coarsening misses)."""
+    from .metrics import surface_per_ice_voxel        # local import: metrics pulls in skimage
+    temp_C, grad, dt_h = -20.0 * float(c3[0]), 100.0 * float(c3[1]), 96.0 * float(c3[2])
+    s0 = surface_per_ice_voxel(x)
+    if not np.isfinite(s0):                            # all-air or all-ice cube: nothing to coarsen
+        return x.copy()
+    law = ArrheniusRate()
+    law.coef, law.has_s0, law.has_fresh = np.asarray(coef, float), True, False
+    return coarsen(x, sigma_for(law(temp_C, grad, s0), dt_h))

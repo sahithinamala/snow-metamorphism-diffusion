@@ -11,7 +11,12 @@ out for Stage 5 is decided later, at training time.
 
     python stage4_conditional/01_make_pairs.py              (all experiments, ~10 min each)
     python stage4_conditional/01_make_pairs.py DF_light_iso_3
+    python stage4_conditional/01_make_pairs.py --all_k --out_dir pairs_allk --holdout -8
+        ALL 24 horizons (k = 1..24 scans = 4..96 h) instead of 5, for the training experiments of a split, into
+        outputs/stage4/pairs_allk/. Reuses the saved settling alignment. Scoring / Stage 5 keep using pairs/,
+        so their test cubes stay the same.
 """
+import argparse
 import sys
 import time
 import zlib
@@ -30,7 +35,8 @@ ALL = ["DF_light_grad_10_3", "DF_light_grad_40_3", "DF_light_grad_100_3", "DF_li
        "RG_light_grad_10_3", "RG_light_grad_10_8", "RG_light_grad_10_17", "RG_light_grad_40_3",
        "RG_light_grad_40_8", "RG_light_grad_40_17", "RG_light_grad_100_3", "RG_light_grad_100_8",
        "RG_light_grad_100_17", "RG_light_iso_3"]
-K = [1, 3, 6, 12, 24]                  # horizons in scans: 4, 12, 24, 48, 96 h
+K = [1, 3, 6, 12, 24]                  # horizons in scans: 4, 12, 24, 48, 96 h  (--all_k: 1..24)
+PAIRS_DIR = "pairs"
 N = 64
 PER_T_K = {"train": 16, "val": 4}      # cubes per (start scan, horizon)
 X_SPLIT = {"train": (0, 800), "val": (864, None)}
@@ -45,7 +51,7 @@ def downloaded(name):
 
 
 def process(name):
-    out_pairs = OUT / "pairs" / f"{name}.npz"
+    out_pairs = OUT / PAIRS_DIR / f"{name}.npz"
     if out_pairs.exists():
         print(f"[skip] {name}: pairs exist"); return
     while not downloaded(name):
@@ -76,7 +82,19 @@ def process(name):
         print(f"    WARNING empty/broken scans at t = {np.where(~valid)[0].tolist()} -> excluded", flush=True)
 
     # --- settling ---
-    zc, shifts = measure_z_shifts(vol)
+    al = OUT / "alignment" / f"{name}.npz"
+    if PAIRS_DIR != "pairs" and al.exists():         # extra pair sets reuse the alignment of the original build
+        d = np.load(al); zc, shifts, valid = d["z_centres"], d["shifts"], d["valid"]
+        print(f"    reusing {al.name}: top sinks {shifts[:, -1].sum():.0f} voxels", flush=True)
+    else:
+        zc, shifts = measure_z_shifts(vol)
+        valid = _settling_fix(name, zc, shifts, valid, ice, T)
+    xs_k = _cut_pairs(name, exp, vol, valid, zc, shifts, T, Z, Y, X)
+    _save(out_pairs, xs_k, t0, name)
+    del vol
+
+
+def _settling_fix(name, zc, shifts, valid, ice, T):
     bad = ~(valid[:-1] & valid[1:])                     # steps touching an invalid scan: use neighbours' average
     for t in np.where(bad)[0]:
         good = [s for s in (t - 1, t + 1) if 0 <= s < T - 1 and not bad[s]]
@@ -84,7 +102,10 @@ def process(name):
     (OUT / "alignment").mkdir(parents=True, exist_ok=True)
     np.savez(OUT / "alignment" / f"{name}.npz", z_centres=zc, shifts=shifts, ice=ice, valid=valid)
     print(f"    settling: top sinks {shifts[:, -1].sum():.0f} voxels, bottom {shifts[:, 0].sum():.0f}", flush=True)
+    return valid
 
+
+def _cut_pairs(name, exp, vol, valid, zc, shifts, T, Z, Y, X):
     # --- pairs ---
     rng = np.random.default_rng(zlib.crc32(name.encode()))   # reproducible per experiment
     xs, ys, conds, metas, splits = [], [], [], [], []
@@ -108,16 +129,33 @@ def process(name):
                     conds.append(exp.cond_vector(dt_hours=4 * k))
                     metas.append((t, k, z0, y0, x0, zt)); splits.append(split)
                     got += 1
-    (OUT / "pairs").mkdir(parents=True, exist_ok=True)
+    return xs, ys, conds, metas, splits
+
+
+def _save(out_pairs, parts, t0, name):
+    xs, ys, conds, metas, splits = parts
+    out_pairs.parent.mkdir(parents=True, exist_ok=True)
     tmp = out_pairs.with_suffix(".tmp.npz")          # write then rename: a crash never leaves a half file
     np.savez(tmp, name=name, n=N, x=np.stack(xs), y=np.stack(ys), cond=np.stack(conds),
              meta=np.array(metas, dtype=np.int32), split=np.array(splits))
     tmp.rename(out_pairs)
     print(f"    {len(xs)} pairs ({splits.count('train')} train / {splits.count('val')} val) "
-          f"-> {out_pairs.name}  [{(time.time() - t0) / 60:.1f} min]", flush=True)
-    del vol
+          f"-> {out_pairs.parent.name}/{out_pairs.name}  [{(time.time() - t0) / 60:.1f} min]", flush=True)
 
 
 if __name__ == "__main__":
-    for nm in (sys.argv[1:] or ALL):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("names", nargs="*")
+    ap.add_argument("--all_k", action="store_true", help="every horizon 1..24 scans instead of 1,3,6,12,24")
+    ap.add_argument("--out_dir", default="pairs", help="subfolder of outputs/stage4/")
+    ap.add_argument("--holdout", default=None, help="only the TRAINING experiments of this split (snowlib/splits.py)")
+    a = ap.parse_args()
+    if a.all_k:
+        K = list(range(1, 25))
+    PAIRS_DIR = a.out_dir
+    names = a.names or ALL
+    if a.holdout is not None:
+        from snowlib.splits import is_heldout
+        names = [n for n in names if not is_heldout(n, a.holdout)]
+    for nm in names:
         process(nm)

@@ -1,0 +1,49 @@
+
+=== DF_light_grad_40_3: decomposing / fragmented precipitation particles, light snow, gradient 40 K/m, mean temperature -3 °C
+    shape (42, 900, 1300, 1300), attrs {}
+    loaded 64 GB in 32s
+    reusing DF_light_grad_40_3.npz: top sinks 266 voxels
+    14160 pairs (11328 train / 2832 val) -> pairs_allk/DF_light_grad_40_3.npz  [0.7 min]
+
+=== DF_light_iso_3: decomposing / fragmented precipitation particles, light snow, gradient 0 K/m, mean temperature -3 °C
+    shape (42, 900, 1300, 1300), attrs {}
+    loaded 64 GB in 43s
+    reusing DF_light_iso_3.npz: top sinks 144 voxels
+    14160 pairs (11328 train / 2832 val) -> pairs_allk/DF_light_iso_3.npz  [0.9 min]
+
+=== FC_light_iso_3: faceted crystals, light snow, gradient 0 K/m, mean temperature -3 °C
+    shape (42, 900, 1300, 1300), attrs {}
+    loaded 64 GB in 55s
+    reusing FC_light_iso_3.npz: top sinks 0 voxels
+    14160 pairs (11328 train / 2832 val) -> pairs_allk/FC_light_iso_3.npz  [1.1 min]
+
+=== RG_dense_grad_40_3: rounded grains, dense snow, gradient 40 K/m, mean temperature -3 °C
+    shape (42, 900, 1300, 1300), attrs {}
+    loaded 64 GB in 77s
+    reusing RG_dense_grad_40_3.npz: top sinks 22 voxels
+    14160 pairs (11328 train / 2832 val) -> pairs_allk/RG_dense_grad_40_3.npz  [1.5 min]
+
+=== RG_light_grad_10_3: rounded grains, light snow, gradient 10 K/m, mean temperature -3 °C
+    shape (42, 900, 1300, 1300), attrs {}
+    loaded 64 GB in 86s
+    reusing RG_light_grad_10_3.npz: top sinks 5 voxels
+    14160 pairs (11328 train / 2832 val) -> pairs_allk/RG_light_grad_10_3.npz  [1.6 min]
+
+=== RG_light_grad_40_3: rounded grains, light snow, gradient 40 K/m, mean temperature -3 °C
+    shape (42, 900, 1300, 1300), attrs {}
+    loaded 64 GB in 80s
+    reusing RG_light_grad_40_3.npz: top sinks 18 voxels
+    14160 pairs (11328 train / 2832 val) -> pairs_allk/RG_light_grad_40_3.npz  [1.5 min]
+
+=== RG_light_grad_100_3: rounded grains, light snow, gradient 100 K/m, mean temperature -3 °C
+    shape (41, 900, 1300, 1300), attrs {}
+    loaded 62 GB in 67s
+    reusing RG_light_grad_100_3.npz: top sinks 4 voxels
+    13680 pairs (10944 train / 2736 val) -> pairs_allk/RG_light_grad_100_3.npz  [1.3 min]
+
+=== RG_light_iso_3: rounded grains, light snow, gradient 0 K/m, mean temperature -3 °C
+    shape (42, 900, 1300, 1300), attrs {}
+    loaded 64 GB in 76s
+    WARNING empty/broken scans at t = [26] -> excluded
+    reusing RG_light_iso_3.npz: top sinks 0 voxels
+    13380 pairs (10704 train / 2676 val) -> pairs_allk/RG_light_iso_3.npz  [1.5 min]

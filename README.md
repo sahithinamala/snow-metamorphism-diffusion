@@ -211,25 +211,31 @@ snowlib/                       shared library, used by every stage
   models.py                    UNet3D (Stage 2); timestep_embedding, ResBlock, DenoiserUNet3D (Stage 3+)
   diffusion.py                 cosine/linear schedules, Diffusion: q_sample, loss (ε or v), to_x0_eps,
                                sample (DDPM, 1000 steps), sample_fast (DDIM, e.g. 100 steps)
-  physics.py                   physics baseline: coarsen() (blur + volume-preserving threshold), ArrheniusRate
+  physics.py                   physics baseline: coarsen() (blur + volume-preserving threshold), ArrheniusRate,
+                               physics_cube() (physics forecast as an input channel, §10.10)
   conditional.py               condition features (v1/v2), CondDiffusion sampler with classifier-free guidance, CondUNet
   splits.py                    held-out split specs: "-8" (temperature), "grad:40" (gradient), "type:FC" (snow type)
 stage1_explore/                00_download, 01_inspect, 02_visualize, 03_metrics, 04_render3d, 05_compare
 stage2_baseline/               01_alignment, 02_make_patches, 03_train, 04_evaluate
 stage3_diffusion/              01_forward_diffusion, 02_train_ddpm, 03_sample, 04_validate, 05_make_multi_cubes (v2 data)
-stage4_conditional/            01_make_pairs, 02_train (--kind diffusion | unet), 03_demo
+stage4_conditional/            01_make_pairs (--all_k: all 24 horizons), 02_train (--kind diffusion | unet,
+                               --physics_cal, --pairs_dir), 03_demo, 05_score, 06_select
 stage5_research/               01_calibrate_physics, 02_evaluate, 03_rollout, 04_settling
 run_pipeline.sh                unattended Stage 3 validation -> data -> Stage 4 -> Stage 5 (tmux, §13a)
 run_stage1_all.sh              Stage 1 on all experiments + comparison (tmux)
 run_improve.sh, run_improve2.sh  Stage 4 improvement rounds 1 and 2 (§10.7, §10.8)
 run_next.sh                    follow-up run: Stage 3 v2, warm start, 40 K/m split, rollouts (§13a)
+run_physics.sh                 physics-guided diffusion on the 5 original horizons (stopped at 16k steps)
+run_physics_allk.sh            physics-guided diffusion on all 24 horizons -> score -> select -> Stage 5 (§10.10, §11.10)
 outputs/
   stage1/<exp>/                Stage 1 figures + metrics.csv
   stage2/<exp>/                z_shifts.npz, alignment_check.png, patches_k6_n64.npz, run_k6/ (model, curves, eval)
   stage3/                      forward_process.png, ddpm_uncond_eps/ (run 1), ddpm_uncond_v/ (run 2), ddpm_v2_all/ (v2)
-  stage4/                      alignment/<exp>.npz, pairs/<exp>.npz, diffusion_holdout-8/, unet_holdout-8/
+  stage4/                      alignment/<exp>.npz, pairs/<exp>.npz, pairs_allk/ (all horizons, local only),
+                               diffusion_*/ and unet_*/ runs, improve*/ (selection scores)
   stage5/                      physics_calibration.*, per_cube.csv, summary.csv, figures; rollout/ (§11.8), settling/ (§11.9)
   stage5_grad40/               the 40 K/m held-out split (§11.7)
+  stage5_phys_allk/            Stage 5 with the physics-guided model (§11.10)
   stage1/_comparison/          cross-experiment comparison (§7.4)
   pipeline/                    pipeline.log + one log per pipeline step
   download_logs/               one log per downloaded experiment
@@ -282,8 +288,8 @@ Scripts add the project root to `sys.path` themselves, so run them from the proj
 | 1 Understand | download, open, visualise, quantify change every 4 h | **done** for DF_light_grad_10_3; **running on all 20** + cross-experiment comparison (§7.4) |
 | 2 Baseline | 3D U-Net: cube now → same snow 24 h later | **done** |
 | 3 Diffusion | unconditional DDPM: noise, ε/v-prediction, loss, sampling | **done**: run 1 (ε) failed, diagnosed; run 2 (v) generates realistic snow (§9.6); v2 on all training experiments (§9.8) |
-| 4 Conditioning | + initial structure, temperature, gradient, Δt | **done**, then **improved** by an automated loop (§10.6–10.8); warm start from Stage 3 v2 tried, not better (§10.9) |
-| 5 Research | hold out −8 °C, compare diffusion vs U-Net vs physics vs real | **done**: v1 (§11.4), improved (§11.5), final with ensembles (§11.6); second held-out split 40 K/m (§11.7), rollout vs direct (§11.8), settling drivers (§11.9) |
+| 4 Conditioning | + initial structure, temperature, gradient, Δt | **done**, then **improved** by an automated loop (§10.6–10.8); warm start from Stage 3 v2 tried, not better (§10.9); physics-guided input channel tried, not better (§10.10) |
+| 5 Research | hold out −8 °C, compare diffusion vs U-Net vs physics vs real | **done**: v1 (§11.4), improved (§11.5), final with ensembles (§11.6); second held-out split 40 K/m (§11.7), rollout vs direct (§11.8), settling drivers (§11.9); physics-guided model (§11.10) |
 
 ---
 
@@ -312,6 +318,15 @@ Scripts add the project root to `sys.path` themselves, so run them from the proj
 
 ---
 
+### Status snapshot (2026-12-02, 02:40 UTC): physics-guided diffusion (`run_physics_allk.sh`)
+| item | state |
+|---|---|
+| Pairs for all 24 horizons (4 … 96 h) | **done**: 179,856 train / 44,964 val pairs (§10.10) |
+| Physics-guided diffusion PA (physics forecast as input channel) | **done** (§10.10): more change recall, worse SSA; **C3 stays the best model** |
+| Stage 5 with PA on the same 560 held-out cubes | **done** (§11.10): IoU 0.620 vs C3 0.630, SSA err 0.096 vs 0.081 |
+| 5-horizon physics run | stopped at 16k steps (switched to all horizons); kept as `diffusion_v2_phys_5h_stopped16k` |
+
+---
 ## 7. Stage 1: Understand the dataset
 
 **Goal:** download the data, open the 3D volumes, *see* the ice and air, and measure how the structure changes
@@ -965,6 +980,62 @@ python stage4_conditional/06_select.py --dir outputs/stage4/improve3 --baseline 
 - A plausible reason: the Stage 3 v2 prior itself makes too-fragmented ice (§9.8), and the warm-started model
   inherits it, which inflates the surface.
 
+### 10.10 Physics-guided diffusion, trained on all 24 horizons (`run_physics_allk.sh`, `outputs/stage4/diffusion_v2_phys_allk`)
+**Idea (the research novelty):** don't make the network learn snow physics from scratch. Give it the **physics
+prediction as an extra input channel**:
+- The physics channel is the calibrated coarsening model of §11.3: blur + volume-preserving threshold,
+  σ = √(2·D·Δt), with D fitted on the training experiments only.
+- So the network sees (noisy future, snow now, **physics forecast**) and only has to learn the **correction** to physics.
+- Because physics is a smooth function of temperature, gradient and Δt, it could help most where the network
+  has no data, such as the unseen −8 °C.
+
+**How it is built**
+- `snowlib/physics.py: physics_cube(x, c3, coef)`. It turns the condition vector back into T, gradient and Δt and
+  returns the physics forecast. It is identical to the Stage 5 physics predictor.
+- `02_train.py --physics_cal outputs/stage5/physics_calibration.json`:
+  - Stores the coefficients in the checkpoint args.
+  - Refuses a calibration made with a different held-out split.
+  - `CondPairs` computes the physics channel **after** augmentation, so it always matches the flipped cube.
+- `CondDiffusion.sample()` computes the channel itself, so scoring and Stage 5 need no changes.
+- Classifier-free guidance: the "no condition" branch zeroes this channel too.
+- **All horizons:**
+  - `01_make_pairs.py --all_k --out_dir pairs_allk` builds pairs for every k = 1 … 24 scans (4 … 96 h) instead of
+    the 5 used so far.
+  - It reuses the saved alignment, so tracking is identical.
+  - Result: 179,856 train / 44,964 val pairs (14 GB, gitignored), from the 16 training experiments of the −8 °C split.
+  - Checked: Δt in the condition matches k, the train/val x ranges are unchanged, tracking matches the alignment,
+    and ice fraction is 0.104 as before.
+  - The share of voxels that change rises 2.8% → 14.8% → 19.6% at 4 / 24 / 96 h.
+- **Everything else = C3:** FiLM, cond v2, CFG drop 0.15, √k long-horizon oversampling, 30k steps.
+- **Scoring and Stage 5 still use the original 5-horizon cubes,** so the numbers compare directly with C3.
+- A first run on the 5 original horizons only (`run_physics.sh`) was stopped at 16k steps by choice, to switch to
+  all horizons. It was tracking C3's validation loss ~1% behind. Its checkpoint is kept in
+  `outputs/stage4/diffusion_v2_phys_5h_stopped16k/`.
+
+```bash
+bash run_physics_allk.sh      # pairs (~10 min, 2 parallel streams) -> train (103 min) -> score -> select -> Stage 5 (2.6 h)
+```
+Validation loss: 0.391 (1k steps) → 0.040 (5k) → 0.035 (10k) → 0.030 (20k) → **0.029 (30k)**. This is not
+comparable to C3's 0.023, because it is averaged over all 24 horizons.
+
+**Selection result** (same validation cubes and scorer as §10.7, `outputs/stage4/improve4/`):
+
+| candidate | w | composite ↑ | IoU gain | 96 h IoU gain | SSA err ↓ | ice err ↓ | change recall | consistency |
+|---|---|---|---|---|---|---|---|---|
+| **C3** (current best) | 2 | **−0.113** | **+0.023** | **+0.031** | **0.105** | **0.030** | 0.35 | **4/4** |
+| PA (physics, all horizons) | 2 | −0.162 | +0.016 | +0.027 | 0.143 | 0.035 | **0.40** | 3/4 |
+| PA | 1 | −0.161 | −0.016 | 0.000 | 0.111 | — | 0.45 | 4/4 |
+
+- **Not better than C3:** `06_select.py` exit 1. **C3 stays the selected model.**
+- **PA recovers more of the real change** (recall 0.40 vs 0.35), but its IoU gain is lower and its surfaces are less
+  realistic, especially at 96 h (SSA err 0.31 vs 0.21).
+- **One consistency check fails:** for RG_light_grad_10_3 at 100 K/m, PA predicts more change at −17 °C than at
+  −3 °C.
+- **Two changes are confounded** here: the physics channel **and** the all-horizon training set.
+  - With √k oversampling over 24 horizons, 4 h pairs are only ~2% of the draws.
+  - So the 5 tested horizons get much less practice than in C3.
+  - The clean test of the physics channel alone is the 5-horizon run (`run_physics.sh`) taken to 30k steps (§14).
+
 ---
 
 ## 11. Stage 5: Research experiments
@@ -1290,6 +1361,46 @@ DF_light_iso_3 18.0%, DF_light_iso_8 8.1%, DF_light_grad_100_3 ≈ 0. All 15 RG 
 - **Timing:** DF compaction is slow at first (≤ 2% in the first 24 h) and then runs at a steady 3.1–3.4% per day
   at −3 °C (1.7% per day at −8 °C) to the end, so it has not levelled off after 164 h.
 
+### 11.10 Stage 5 with the physics-guided model (`outputs/stage5_phys_allk/`)
+The same 560 held-out −8 °C cubes as §11.6 (8 per experiment × horizon, seed 0), w = 2 fixed in advance,
+1 sample. Copy, physics and U-Net are unchanged, so only the diffusion row differs.
+```bash
+python stage5_research/02_evaluate.py --holdout -8 --diffusion_run outputs/stage4/diffusion_v2_phys_allk \
+       --unet_run outputs/stage4/unet_v2 --guidance 2 --n_ens 1 --per_k_heldout 8 --out outputs/stage5_phys_allk
+```
+
+| held-out −8 °C | ice IoU ↑ | change recall | ice-frac err ↓ | SSA ratio | SSA err ↓ |
+|---|---|---|---|---|---|
+| copy | 0.607 | 0 | 0.024 | 1.06 | 0.095 |
+| physics | 0.598 | 0.11 | 0.024 | 0.97 | 0.106 |
+| U-Net | **0.633** | **0.50** | 0.053 | 1.10 | 0.173 |
+| diffusion C3 (§11.6) | 0.630 | 0.41 | **0.027** | **1.04** | **0.081** |
+| **diffusion PA (physics-guided)** | 0.620 | 0.45 | 0.030 | 1.05 | 0.096 |
+
+By horizon (held-out, IoU / change recall / SSA err):
+
+| Δt | C3 | PA | U-Net | copy |
+|---|---|---|---|---|
+| 4 h | **0.898** / 0.39 / 0.013 | 0.885 / 0.45 / 0.014 | 0.896 / 0.54 / 0.038 | 0.889 |
+| 12 h | 0.786 / 0.41 / **0.032** | 0.772 / 0.46 / 0.042 | **0.803** / 0.51 / 0.046 | 0.749 |
+| 24 h | 0.645 / 0.40 / **0.064** | 0.640 / 0.46 / 0.069 | **0.674** / 0.50 / 0.075 | 0.603 |
+| 48 h | 0.482 / 0.44 / 0.135 | 0.481 / 0.45 / **0.108** | **0.493** / 0.50 / 0.195 | 0.471 |
+| 96 h | **0.337** / 0.43 / **0.158** | 0.321 / 0.44 / 0.248 | 0.298 / 0.46 / 0.601 | 0.323 |
+
+**Findings**
+- **The validation choice held up:** on unseen −8 °C, PA is below C3 in IoU (0.620 vs 0.630) and SSA error
+  (0.096 vs 0.081), matching the validation ranking. The held-out cubes weren't used to decide anything.
+- **PA does learn more change:** change recall is higher at every horizon (0.45 vs 0.41 overall, +0.06 at 4–24 h).
+  But the extra changes are not placed well enough to raise IoU.
+- **Where PA helps:** 48 h SSA error 0.108 vs 0.135, the one horizon where it beats C3 clearly.
+- **Where PA hurts most:** 96 h. Its IoU there is slightly below copying (0.321 vs 0.323), and its SSA error is
+  0.248 vs 0.158. In the all-horizon set, 96 h is one of 24 horizons, not one of 5.
+- **Physics as an input did not transfer better to the unseen temperature,** at least not in this confounded form.
+  The physics forecast alone is below copying in IoU (0.598). So the channel adds little information about
+  *where* ice changes, and mostly says *how much* the surface smooths.
+- **Still true:** diffusion keeps realistic surfaces (SSA ratio ≈ 1.05) where the U-Net doesn't (1.10, 0.60 SSA err
+  at 96 h). The U-Net still has the best IoU up to 48 h.
+
 ---
 
 ## 12. Problems met and decisions taken
@@ -1313,6 +1424,8 @@ DF_light_iso_3 18.0%, DF_light_iso_8 8.1%, DF_light_grad_100_3 ≈ 0. All 15 RG 
 | DDIM bias | few-step sampling under-generates ice | full 1,000-step sampler for all results |
 | Stage 5 crash | 32 cubes × 4 ensemble members = 128 at once exceeded a PyTorch upsampling size limit | batch = 32 / ensemble size; the pipeline only writes DONE on success |
 | pkill / pgrep self-match | killing by command-line pattern also matched the shell running the command | kill by exact PID |
+| `02_evaluate.py --quick` overwrote results | the quick test wrote into `outputs/stage5/` and replaced the real summary | restored with `git checkout`; `--quick` now writes to a temporary folder |
+| pair-builder refactor crash | a `NameError` after splitting `01_make_pairs.py` into functions; both streams stopped before writing anything | fixed, checked with an undefined-name scan, relaunched; the pipeline aborts if any pair file is missing |
 | loop waited forever | a finished tmux window idling at `read` still had the evaluate command in its command line, so `pgrep -f` matched it | close finished windows; check the real python process |
 
 ---
@@ -1338,6 +1451,9 @@ Follow-up run (`run_next.sh`, tmux session `snow3`, log `outputs/pipeline/next.l
 Stage 3 v2 → validation → warm-started Stage 4 → score/select (§9.8, §10.9), the 40 K/m split (§11.7) and the
 rollout comparison (§11.8), run as three parallel branches on the one GPU. The settling analysis (§11.9) is run separately on CPU.
 
+Physics-guided run (`run_physics_allk.sh`, log `outputs/pipeline/phys_allk.log`, writes `outputs/pipeline/PHYS_ALLK_DONE`):
+all-horizon pairs → train → score → select → Stage 5 (§10.10, §11.10).
+
 ## 13. Run times and resources
 (1× H100 80 GB, 221 GB RAM)
 
@@ -1353,6 +1469,7 @@ rollout comparison (§11.8), run as three parallel branches on the one GPU. The 
 | Stage 5 grad 40 K/m: diffusion + U-Net training / evaluation | ~5.6 h / ~8 h (sharing the GPU) |
 | rollout vs direct (48 cubes, 24 chained steps, full sampler) | ~11.5 h (sharing the GPU) |
 | whole `run_next.sh` (all of the above in parallel) | ~13.7 h |
+| all-horizon pairs (16 experiments, 2 streams) / physics-guided training (30k) / scoring / Stage 5 | ~10 min / 103 min / ~51 min / 2.6 h |
 | RAM: one full experiment in memory | 64 GB |
 | disk: all 20 experiments unzipped | ~140 GB |
 
@@ -1361,7 +1478,7 @@ rollout comparison (§11.8), run as three parallel branches on the one GPU. The 
 ## 14. Open questions and next steps
 **Done since the first version of this list:** warm start from Stage 3 (§10.9), classifier-free guidance (§10.7),
 a second held-out split (§11.7), autoregressive rollouts (§11.8), settling drivers (§11.9), Stage 3 on all
-training experiments (§9.8).
+training experiments (§9.8), physics forecast as an input channel (§10.10, §11.10).
 
 **Open questions**
 - **Ice-amount and variety deficit (Stage 3).** Down from −23% to −15%, but generated cubes still cover only about
@@ -1376,6 +1493,9 @@ training experiments (§9.8).
   gradient effects from sample variation, and DF at 100 K/m doesn't fit (§11.9).
 
 **Next steps**
+- **Physics channel alone:** finish the 5-horizon physics-guided run (`run_physics.sh`, 30k steps) to separate the
+  effect of the physics channel from the all-horizon training set (§10.10). If all horizons are kept, sample them
+  so the 5 tested horizons are not under-trained.
 - **Scheduled sampling for rollouts:** train on the model's own predictions as inputs so chained 4 h steps stop
   drifting in SSA (§11.8).
 - **A third held-out split, `type:FC`:** an unseen *snow type* is the hardest generalisation test (`snowlib/splits.py`

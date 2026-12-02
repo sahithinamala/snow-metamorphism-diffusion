@@ -16,6 +16,8 @@ harder towards 'this snow under these conditions' -- the fix for samples that dr
 """
 import math
 
+import numpy as np
+
 import torch
 
 from .diffusion import Diffusion, to_signed
@@ -38,7 +40,8 @@ def cond_features(c3: torch.Tensor, version: int) -> torch.Tensor:
 def build_model(args: dict) -> DenoiserUNet3D:
     """Rebuild the network described by a checkpoint's args (works for old and new checkpoints)."""
     ch = tuple(int(c) for c in args["ch"].split(","))
-    in_ch = (2 + int(bool(args.get("context", False)))) if args["kind"] == "diffusion" else 1
+    in_ch = (2 + int(bool(args.get("context", False))) + int(bool(args.get("physics_coef"))))\
+        if args["kind"] == "diffusion" else 1
     return DenoiserUNet3D(in_ch=in_ch, cond_dim=COND_DIM[args.get("cond_v", 1)], ch=ch, film=args.get("film", False))
 
 
@@ -71,6 +74,7 @@ class CondDiffusion:
         self.model, self.args, self.step = load(ckpt_path)
         self.v = self.args.get("cond_v", 1)
         self.context = bool(self.args.get("context", False))
+        self.physics_coef = self.args.get("physics_coef")     # physics-guided model: physics prediction as a channel
         self.w = guidance
         self.cfg = isinstance(guidance, dict) or float(guidance) != 1.0
         if self.cfg and not self.args.get("cfg_drop", 0):
@@ -85,6 +89,11 @@ class CondDiffusion:
             if ctx is None:
                 raise ValueError("this model needs the context channel (ctx)")
             cond_img.append(ctx_signed(ctx.cuda()))
+        if self.physics_coef:
+            from .physics import physics_cube
+            xn, cn = (x01[:, 0] > 0.5).cpu().numpy(), c3.cpu().numpy()
+            phys = np.stack([physics_cube(xn[i], cn[i], self.physics_coef) for i in range(len(xn))])
+            cond_img.append(to_signed(torch.from_numpy(phys[:, None].astype(np.float32)).cuda()))
         xs = torch.cat(cond_img, 1).repeat(n, 1, 1, 1, 1)
         c = cond_features(c3, self.v).repeat(n, 1)
         if not self.cfg:

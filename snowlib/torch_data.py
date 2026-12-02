@@ -17,9 +17,13 @@ class CondPairs(Dataset):
     shards: list of .npz paths. split: 'train' / 'val' (position split inside each experiment) or 'all'.
     Returns x (1,N,N,N) and y (1,N,N,N) as 0/1 floats, and cond (3,) = [temperature, gradient, Δt] scaled."""
 
-    def __init__(self, shards, split: str = "train", augment: bool = False, ctx_dir=None):
+    def __init__(self, shards, split: str = "train", augment: bool = False, ctx_dir=None, physics_coef=None):
         """ctx_dir: folder with <exp>.npz context files from stage4_conditional/07_add_context.py. When given,
-        items are (x, y, cond, ctx) with ctx = (1,N,N,N) ice counts 0..8 of the 2x-downsampled 128³ neighbourhood."""
+        items are (x, y, cond, ctx) with ctx = (1,N,N,N) ice counts 0..8 of the 2x-downsampled 128³ neighbourhood.
+        physics_coef: Arrhenius coefficients (snowlib/physics.py). When given, the PHYSICS PREDICTION of the
+        (augmented) snow-now cube is appended as the last item, (1,N,N,N) 0/1. Computed here, in the loader
+        workers (~25 ms per cube on CPU), so training doesn't wait for it."""
+        self.physics_coef = physics_coef
         xs, ys, conds, metas, names, ctxs = [], [], [], [], [], []
         for s in shards:
             d = np.load(s)
@@ -54,7 +58,12 @@ class CondPairs(Dataset):
                 arrs = [a.transpose(0, 2, 1) for a in arrs]
         to_t = lambda v: torch.from_numpy(np.ascontiguousarray(v, dtype=np.float32))[None]
         out = (to_t(arrs[0]), to_t(arrs[1]), torch.from_numpy(self.cond[i]))
-        return out + (to_t(arrs[2]),) if self.ctx is not None else out
+        if self.ctx is not None:
+            out = out + (to_t(arrs[2]),)
+        if self.physics_coef is not None:                  # coarsening is isotropic, so flips/transposes commute
+            from .physics import physics_cube
+            out = out + (to_t(physics_cube(arrs[0] > 0, self.cond[i], self.physics_coef)),)
+        return out
 
 
 class Cubes(Dataset):
